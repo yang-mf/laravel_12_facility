@@ -22,6 +22,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        
+        $middleware->redirectGuestsTo(fn () => null); // ← 加这一行（防止跳转 route('login')）
+
         $middleware->alias([
             'platform.admin' => EnsurePlatformAdmin::class,
             'store.account' => EnsureStoreAccount::class,
@@ -30,6 +33,11 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+
+        $exceptions->shouldRenderJsonWhen(function (Request $request, \Throwable $e) {
+            return $request->is('api/*') || $request->expectsJson();
+        }); // ← 加这 3 行（保证 api/* 异常统一返回 JSON）
+
         $exceptions->render(function (ValidationException $e, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json([
