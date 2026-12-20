@@ -28,7 +28,10 @@ class UploadController extends Controller
 
         $file = $request->file('file');
         $folder = $request->input('folder', 'products');
-        $filename = Str::uuid()->toString().'.'.$file->getClientOriginalExtension();
+        // 第 31 行：用校验后的安全后缀，不用客户端原始后缀
+        $ext = strtolower($file->extension());
+        $ext = $ext === 'jpeg' ? 'jpg' : $ext;
+        $filename = Str::uuid()->toString().'.'.$ext;
         $relativePath = "{$folder}/".date('Y/m')."/{$filename}";
 
         // 使用 Intervention Image v3 压缩并按门店设置合成右下角水印
@@ -58,7 +61,11 @@ class UploadController extends Controller
             }
         }
 
-        $encoded = $image->toJpeg(quality: 86);
+        $encoded = match ($ext) {
+            'png' => $image->toPng(),
+            'webp' => $image->toWebp(quality: 86),
+            default => $image->toJpeg(quality: 86),
+        };
         Storage::disk('public')->put($relativePath, (string) $encoded);
 
         return $this->ok([
