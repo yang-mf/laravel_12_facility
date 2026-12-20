@@ -1,0 +1,333 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Catalog\Http\Controllers;
+
+use App\Support\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Cache;
+use Modules\Catalog\Models\Category;
+use Modules\Catalog\Models\CategoryAttribute;
+use Modules\Catalog\Models\CategoryAttributeOption;
+use Modules\Catalog\Models\ConditionGrade;
+use Modules\Catalog\Models\HomeQuickEntry;
+
+class CatalogController extends Controller
+{
+    use ApiResponse;
+
+    public const TREE_CACHE_KEY = 'catalog:tree:active';
+
+    // ==================== 公共只读接口（门店 & 小程序共用） ====================
+
+    public function tree(): JsonResponse
+    {
+        $data = Cache::remember(self::TREE_CACHE_KEY, 3600, function (): array {
+            $categories = Category::query()->where('status', 1)->orderBy('sort')->orderBy('id')->get();
+            return $this->buildTree($categories->toArray());
+        });
+
+        return $this->ok($data);
+    }
+
+    public function flatCategories(): JsonResponse
+    {
+        return $this->ok(Category::query()->orderBy('level')->orderBy('sort')->orderBy('id')->get());
+    }
+
+    public function attributes(Request $request): JsonResponse
+    {
+        $query = CategoryAttribute::query()->with('options')->orderBy('sort')->orderBy('id');
+
+        if ($request->filled('category_l1_id')) {
+            $query->where('category_id', (int) $request->query('category_l1_id'));
+        }
+
+        return $this->ok($query->get());
+    }
+
+    public function conditionGrades(): JsonResponse
+    {
+        return $this->ok(ConditionGrade::query()->where('status', 1)->orderBy('sort')->orderBy('id')->get());
+    }
+
+    public function allConditionGrades(): JsonResponse
+    {
+        return $this->ok(ConditionGrade::query()->orderBy('sort')->orderBy('id')->get());
+    }
+
+    public function quickEntries(): JsonResponse
+    {
+        return $this->ok(HomeQuickEntry::query()->where('status', 1)->orderBy('sort')->orderBy('id')->get());
+    }
+
+    public function allQuickEntries(): JsonResponse
+    {
+        return $this->ok(HomeQuickEntry::query()->orderBy('sort')->orderBy('id')->get());
+    }
+
+    // ==================== 总后台专属写接口（门店端严禁访问） ====================
+
+    public function storeCategory(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'parent_id' => ['required', 'integer', 'min:0'],
+            'name' => ['required', 'string', 'max:100'],
+            'icon' => ['nullable', 'string', 'max:255'],
+            'sort' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $parentId = (int) $data['parent_id'];
+        if ($parentId === 0) {
+            $level = 1;
+            $parentPath = '0/';
+        } else {
+            $parent = Category::query()->findOrFail($parentId);
+            if ($parent->level >= 3) {
+                return $this->fail('最多支持三级分类（品类 → 品牌 → 型号）', 422);
+            }
+            $level = $parent->level + 1;
+            $parentPath = $parent->path;
+        }
+
+        $category = Category::query()->create([
+            'parent_id' => $parentId,
+            'level' => $level,
+            'name' => trim($data['name']),
+            'icon' => $data['icon'] ?? '',
+            'path' => $parentPath,
+            'sort' => (int) ($data['sort'] ?? 0),
+            'status' => 1,
+        ]);
+        $category->update(['path' => $parentPath.$category->id.'/']);
+
+        Cache::forget(self::TREE_CACHE_KEY);
+
+        return $this->ok($category->fresh(), '分类创建成功');
+    }
+
+    public function updateCategory(Request $request, Category $category): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:100'],
+            'icon' => ['nullable', 'string', 'max:255'],
+            'sort' => ['sometimes', 'integer', 'min:0'],
+            'status' => ['sometimes', 'in:0,1'],
+        ]);
+
+        $category->update($data);
+        Cache::forget(self::TREE_CACHE_KEY);
+
+        return $this->ok($category->fresh(), '分类已更新');
+    }
+
+    public function destroyCategory(Category $category): JsonResponse
+    {
+        $hasChildren = Category::query()->where('parent_id', $category->id)->exists();
+        if ($hasChildren) {
+            return $this->fail('请先删除该分类下的子分类', 422);
+        }
+
+        $category->delete();
+        Cache::forget(self::TREE_CACHE_KEY);
+
+        return $this->ok(null, '分类已删除');
+    }
+
+    public function storeAttribute(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'name' => ['required', 'string', 'max:50'],
+            'code' => ['required', 'string', 'max:50', 'regex:/^[a-z0-9_]+$/'],
+            'input_type' => ['required', 'in:select,text,number'],
+            'unit' => ['nullable', 'string', 'max:20'],
+            'is_required' => ['nullable', 'boolean'],
+            'is_filterable' => ['nullable', 'boolean'],
+            'is_card_highlight' => ['nullable', 'boolean'],
+            'is_detail_visible' => ['nullable', 'boolean'],
+            'sort' => ['nullable', 'integer', 'min:0'],
+            'options' => ['nullable', 'array'],
+            'options.*' => ['string', 'max:64'],
+        ]);
+
+        $cat = Category::query()->findOrFail($data['category_id']);
+        if ($cat->level !== 1) {
+            return $this->fail('动态属性模板仅能绑定在一级分类上', 422);
+        }
+
+        $attr = CategoryAttribute::query()->create([
+            'category_id' => $cat->id,
+            'name' => trim($data['name']),
+            'code' => trim($data['code']),
+            'input_type' => $data['input_type'],
+            'unit' => $data['unit'] ?? '',
+            'is_required' => (bool) ($data['is_required'] ?? false),
+            'is_filterable' => (bool) ($data['is_filterable'] ?? false),
+            'is_card_highlight' => (bool) ($data['is_card_highlight'] ?? false),
+            'is_detail_visible' => (bool) ($data['is_detail_visible'] ?? true),
+            'sort' => (int) ($data['sort'] ?? 0),
+            'status' => 1,
+        ]);
+
+        if ($attr->input_type === 'select' && ! empty($data['options'])) {
+            foreach (array_values($data['options']) as $idx => $label) {
+                $label = trim((string) $label);
+                if ($label === '') {
+                    continue;
+                }
+                CategoryAttributeOption::query()->create([
+                    'attribute_id' => $attr->id,
+                    'label' => $label,
+                    'sort' => $idx + 1,
+                    'status' => 1,
+                ]);
+            }
+        }
+
+        return $this->ok($attr->fresh('options'), '属性模板创建成功');
+    }
+
+    public function destroyAttribute(CategoryAttribute $attribute): JsonResponse
+    {
+        $name = $attribute->name;
+        $attribute->options()->delete();
+        $attribute->delete();
+
+        return $this->ok(null, "已删除属性「{$name}」");
+    }
+
+    public function addOption(Request $request, CategoryAttribute $attribute): JsonResponse
+    {
+        $data = $request->validate([
+            'label' => ['required', 'string', 'max:64'],
+        ]);
+
+        $label = trim($data['label']);
+        $exists = $attribute->options()->where('label', $label)->exists();
+        if ($exists) {
+            return $this->fail("选项「{$label}」已存在", 422);
+        }
+
+        $sort = (int) $attribute->options()->max('sort') + 1;
+        $option = $attribute->options()->create([
+            'label' => $label,
+            'sort' => $sort,
+            'status' => 1,
+        ]);
+
+        return $this->ok($option, "已添加选项「{$label}」");
+    }
+
+    public function deleteOption(CategoryAttribute $attribute, CategoryAttributeOption $option): JsonResponse
+    {
+        if ($option->attribute_id !== $attribute->id) {
+            return $this->fail('选项不属于该属性', 422);
+        }
+
+        $label = $option->label;
+        $option->delete();
+
+        return $this->ok(null, "已删除选项「{$label}」");
+    }
+
+    public function storeConditionGrade(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:32'],
+            'badge_color' => ['nullable', 'string', 'max:16'],
+            'sort' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $item = ConditionGrade::query()->create([
+            'name' => trim($data['name']),
+            'badge_color' => $data['badge_color'] ?? '#EA580C',
+            'sort' => (int) ($data['sort'] ?? (ConditionGrade::query()->max('sort') + 1)),
+            'status' => 1,
+        ]);
+
+        return $this->ok($item, '成色标签已新增');
+    }
+
+    public function updateConditionGrade(Request $request, ConditionGrade $grade): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:32'],
+            'badge_color' => ['sometimes', 'string', 'max:16'],
+            'sort' => ['sometimes', 'integer', 'min:0'],
+            'status' => ['sometimes', 'in:0,1'],
+        ]);
+
+        $grade->update($data);
+
+        return $this->ok($grade->fresh(), '成色标签已更新');
+    }
+
+    public function destroyConditionGrade(ConditionGrade $grade): JsonResponse
+    {
+        $grade->delete();
+
+        return $this->ok(null, '成色标签已删除');
+    }
+
+    public function storeQuickEntry(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:32'],
+            'image' => ['nullable', 'string', 'max:255'],
+            'accent_bg' => ['nullable', 'string', 'max:16'],
+            'filter_payload' => ['required', 'array'],
+            'sort' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $entry = HomeQuickEntry::query()->create([
+            'title' => trim($data['title']),
+            'image' => $data['image'] ?? '',
+            'accent_bg' => $data['accent_bg'] ?? '#F8FAFC',
+            'filter_payload' => $data['filter_payload'],
+            'sort' => (int) ($data['sort'] ?? (HomeQuickEntry::query()->max('sort') + 1)),
+            'status' => 1,
+        ]);
+
+        return $this->ok($entry, '金刚区入口已新增');
+    }
+
+    public function updateQuickEntry(Request $request, HomeQuickEntry $entry): JsonResponse
+    {
+        $data = $request->validate([
+            'title' => ['sometimes', 'string', 'max:32'],
+            'image' => ['nullable', 'string', 'max:255'],
+            'accent_bg' => ['sometimes', 'string', 'max:16'],
+            'filter_payload' => ['sometimes', 'array'],
+            'sort' => ['sometimes', 'integer', 'min:0'],
+            'status' => ['sometimes', 'in:0,1'],
+        ]);
+
+        $entry->update($data);
+
+        return $this->ok($entry->fresh(), '金刚区入口已更新');
+    }
+
+    public function destroyQuickEntry(HomeQuickEntry $entry): JsonResponse
+    {
+        $entry->delete();
+
+        return $this->ok(null, '金刚区入口已删除');
+    }
+
+    private function buildTree(array $items, int $parentId = 0): array
+    {
+        $branch = [];
+        foreach ($items as $item) {
+            if ((int) $item['parent_id'] === $parentId) {
+                $children = $this->buildTree($items, (int) $item['id']);
+                $item['children'] = $children;
+                $branch[] = $item;
+            }
+        }
+        return $branch;
+    }
+}

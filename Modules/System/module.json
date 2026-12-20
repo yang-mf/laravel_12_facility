@@ -1,0 +1,9 @@
+{
+    "name": "System",
+    "alias": "system",
+    "description": "系统配置、总后台/门店统一账号认证、RBAC 角色与权限管理",
+    "priority": 1,
+    "providers": [
+        "Modules\\System\\Providers\\SystemServiceProvider"
+    ]
+}

@@ -1,0 +1,9 @@
+{
+    "name": "Statistics",
+    "alias": "statistics",
+    "description": "全平台与门店数据统计、滞销预警及客户线索事件记录",
+    "priority": 6,
+    "providers": [
+        "Modules\\Statistics\\Providers\\StatisticsServiceProvider"
+    ]
+}

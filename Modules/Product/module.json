@@ -1,0 +1,9 @@
+{
+    "name": "Product",
+    "alias": "product",
+    "description": "一物一码二手商品录入、双端互通草稿、上架审核流与违规强下架",
+    "priority": 5,
+    "providers": [
+        "Modules\\Product\\Providers\\ProductServiceProvider"
+    ]
+}

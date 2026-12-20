@@ -1,0 +1,9 @@
+{
+    "name": "MiniApp",
+    "alias": "miniapp",
+    "description": "微信小程序消费/同行端聚合接口（仅展示审核上架商品，支持门店到期装修拦截与线索埋点）",
+    "priority": 7,
+    "providers": [
+        "Modules\\MiniApp\\Providers\\MiniAppServiceProvider"
+    ]
+}

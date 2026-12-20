@@ -1,0 +1,9 @@
+{
+    "name": "Store",
+    "alias": "store",
+    "description": "门店管理、有效期/延期、店长与店内员工账号管理",
+    "priority": 2,
+    "providers": [
+        "Modules\\Store\\Providers\\StoreServiceProvider"
+    ]
+}

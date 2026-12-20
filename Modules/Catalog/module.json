@@ -1,0 +1,9 @@
+{
+    "name": "Catalog",
+    "alias": "catalog",
+    "description": "总后台专属：三级分类、一级分类动态属性模板与选项、成色字典与金刚区配置",
+    "priority": 3,
+    "providers": [
+        "Modules\\Catalog\\Providers\\CatalogServiceProvider"
+    ]
+}
