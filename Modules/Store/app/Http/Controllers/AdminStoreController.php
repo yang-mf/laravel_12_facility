@@ -27,6 +27,7 @@ class AdminStoreController extends Controller
             ->withoutGlobalScopes()
             ->selectRaw('store_id, status, COUNT(*) as cnt')
             ->groupBy('store_id', 'status')
+            ->toBase()
             ->get()
             ->groupBy('store_id');
 
@@ -105,6 +106,13 @@ class AdminStoreController extends Controller
 
         // 严禁修改门店编码
         unset($data['code']);
+
+        // 防止 Laravel ConvertEmptyStringsToNull 将 NOT NULL DEFAULT '' 列写成 null
+        foreach (['province', 'city', 'district', 'address', 'watermark_text', 'business_hours'] as $field) {
+            if (array_key_exists($field, $data) && $data[$field] === null) {
+                $data[$field] = $field === 'business_hours' ? '10:00-21:00' : '';
+            }
+        }
 
         $store->update($data);
 

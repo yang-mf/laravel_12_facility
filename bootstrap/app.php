@@ -22,7 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        
+
         $middleware->redirectGuestsTo(fn () => null); // ← 加这一行（防止跳转 route('login')）
 
         $middleware->alias([

@@ -118,6 +118,10 @@ class CatalogController extends Controller
             'status' => ['sometimes', 'in:0,1'],
         ]);
 
+        if (array_key_exists('icon', $data) && $data['icon'] === null) {
+            $data['icon'] = '';
+        }
+
         $category->update($data);
         Cache::forget(self::TREE_CACHE_KEY);
 
@@ -305,6 +309,10 @@ class CatalogController extends Controller
             'sort' => ['sometimes', 'integer', 'min:0'],
             'status' => ['sometimes', 'in:0,1'],
         ]);
+
+        if (array_key_exists('image', $data) && $data['image'] === null) {
+            $data['image'] = '';
+        }
 
         $entry->update($data);
 

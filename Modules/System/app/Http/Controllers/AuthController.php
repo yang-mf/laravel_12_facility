@@ -80,6 +80,26 @@ class AuthController extends Controller
     }
 
     /**
+     * 修改当前登录账号的个人资料（不可修改 username）
+     */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'real_name' => ['required', 'string', 'max:50'],
+            'phone' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        /** @var Admin $admin */
+        $admin = $request->user();
+        $admin->update([
+            'real_name' => trim($data['real_name']),
+            'phone' => $data['phone'] ?? null,
+        ]);
+
+        return $this->ok($admin->fresh('primaryRole.permissions')->toSafeArray(), '个人资料已更新');
+    }
+
+    /**
      * 修改当前登录账号自己的密码
      */
     public function changePassword(Request $request): JsonResponse

@@ -34,11 +34,23 @@ class StorePortalController extends Controller
             'contact_name' => ['nullable', 'string', 'max:50'],
             'contact_phone' => ['required', 'string', 'max:30'],
             'contact_wechat' => ['nullable', 'string', 'max:64'],
+            'province' => ['nullable', 'string', 'max:50'],
+            'city' => ['nullable', 'string', 'max:50'],
+            'district' => ['nullable', 'string', 'max:50'],
             'address' => ['nullable', 'string', 'max:255'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'business_hours' => ['nullable', 'string', 'max:100'],
             'watermark_enabled' => ['nullable', 'boolean'],
             'watermark_text' => ['nullable', 'string', 'max:50'],
         ]);
+
+        // 防止 ConvertEmptyStringsToNull 将 NOT NULL DEFAULT '' 列写成 null
+        foreach (['province', 'city', 'district', 'address', 'watermark_text', 'business_hours'] as $field) {
+            if (array_key_exists($field, $data) && $data[$field] === null) {
+                $data[$field] = $field === 'business_hours' ? '10:00-21:00' : '';
+            }
+        }
 
         // 门店端不可自行修改 skip_audit、expires_at、status、code
         $store->update($data);
