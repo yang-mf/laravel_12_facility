@@ -27,11 +27,13 @@ class UploadController extends Controller
         ]);
 
         $file = $request->file('file');
-        $folder = $request->input('folder', 'products');
-        // 第 31 行：用校验后的安全后缀，不用客户端原始后缀
-        $ext = strtolower($file->extension());
-        $ext = $ext === 'jpeg' ? 'jpg' : $ext;
-        $filename = Str::uuid()->toString().'.'.$ext;
+        $folder = (string) $request->input('folder', 'products');
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $ext = 'jpg';
+        }
+        $normalizedExt = $ext === 'jpeg' ? 'jpg' : $ext;
+        $filename = Str::uuid()->toString().'.'.$normalizedExt;
         $relativePath = "{$folder}/".date('Y/m')."/{$filename}";
 
         // 使用 Intervention Image v3 压缩并按门店设置合成右下角水印
@@ -40,7 +42,7 @@ class UploadController extends Controller
         $image->scaleDown(width: 1440, height: 1440);
 
         $user = $request->user();
-        $fontPath = (string) env('WATERMARK_FONT_PATH', '');
+        $fontPath = (string) config('app.watermark_font_path', env('WATERMARK_FONT_PATH', ''));
         if (
             $folder === 'products'
             && $request->boolean('watermark', true)
@@ -61,7 +63,8 @@ class UploadController extends Controller
             }
         }
 
-        $encoded = match ($ext) {
+        // 按实际后缀编码，避免 PNG 透明底（Logo / 金刚区图标）被压成黑底 JPG
+        $encoded = match ($normalizedExt) {
             'png' => $image->toPng(),
             'webp' => $image->toWebp(quality: 86),
             default => $image->toJpeg(quality: 86),
@@ -70,7 +73,7 @@ class UploadController extends Controller
 
         return $this->ok([
             'path' => $relativePath,
-            'url' => Storage::disk('public')->url($relativePath),
+            'url' => $this->resolvePublicUrl($request, $relativePath),
         ], '上传成功');
     }
 
@@ -80,8 +83,12 @@ class UploadController extends Controller
             'path' => ['required', 'string', 'max:255'],
         ]);
 
-        $path = ltrim($data['path'], '/');
-        if (str_contains($path, '..')) {
+        $path = $data['path'];
+        if (str_contains($path, '/storage/')) {
+            $path = (string) Str::after($path, '/storage/');
+        }
+        $path = ltrim($path, '/');
+        if ($path === '' || str_contains($path, '..')) {
             return $this->fail('非法文件路径', 422);
         }
 
@@ -90,5 +97,27 @@ class UploadController extends Controller
         }
 
         return $this->ok(null, '图片已删除');
+    }
+
+    /**
+     * 确保存储 URL 为可直接访问的完整地址：
+     * - 若已配置非 localhost 的 APP_URL / OSS 域名，直接使用 Storage::url()
+     * - 否则回退到当前请求的协议与域名（兼容反代 X-Forwarded-Proto），避免返回 localhost
+     */
+    private function resolvePublicUrl(Request $request, string $relativePath): string
+    {
+        $url = (string) Storage::disk('public')->url($relativePath);
+        $isAbsolute = str_starts_with($url, 'http://') || str_starts_with($url, 'https://');
+        $pointsToLocal = str_contains($url, '://localhost') || str_contains($url, '://127.0.0.1');
+        $requestIsLocal = in_array($request->getHost(), ['localhost', '127.0.0.1'], true);
+
+        if ($isAbsolute && (! $pointsToLocal || $requestIsLocal)) {
+            return $url;
+        }
+
+        $forwardedProto = strtolower((string) $request->header('X-Forwarded-Proto', ''));
+        $scheme = $forwardedProto === 'https' ? 'https' : $request->getScheme();
+
+        return $scheme.'://'.$request->getHttpHost().'/storage/'.ltrim($relativePath, '/');
     }
 }
