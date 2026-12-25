@@ -28,11 +28,12 @@ class StoreProductController extends Controller
             ->with(['conditionGrade', 'attributeValues'])
             ->orderByDesc('updated_at');
 
-        if ($request->filled('status')) {
-            $query->where('status', (int) $request->query('status'));
+        $statusParam = $request->query('status');
+        if ($statusParam !== null && $statusParam !== '' && $statusParam !== 'undefined' && $statusParam !== 'null' && is_numeric($statusParam)) {
+            $query->where('status', (int) $statusParam);
         }
-        if ($request->filled('keyword')) {
-            $kw = trim((string) $request->query('keyword'));
+        $kw = trim((string) $request->query('keyword', ''));
+        if ($kw !== '' && $kw !== 'undefined' && $kw !== 'null') {
             $query->where(fn ($q) => $q->where('title', 'like', "%{$kw}%")->orWhere('imei', 'like', "%{$kw}%"));
         }
 

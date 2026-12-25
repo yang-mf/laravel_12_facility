@@ -77,62 +77,82 @@ class MiniAppController extends Controller
 
     public function products(Request $request): JsonResponse
     {
-        $storeId = (int) $request->query('store_id', 0);
-        if ($storeId > 0) {
-            $store = Store::query()->find($storeId);
-            if (! $store || (int) $store->status !== 1 || $store->isExpired()) {
-                return $this->ok([], '门店正在装修中，请稍后再试', [
-                    'is_renovating' => true,
-                    'page' => 1,
-                    'per_page' => 20,
-                    'total' => 0,
-                ]);
-            }
+        $rawStoreId = $request->query('store_id');
+        $storeId = is_numeric($rawStoreId) ? (int) $rawStoreId : 0;
+        if ($storeId <= 0) {
+            return $this->ok([], '请通过门店专属分享链接或二维码进入', [
+                'page' => 1,
+                'per_page' => 20,
+                'total' => 0,
+                'last_page' => 1,
+            ]);
         }
 
-        // 硬性约束：小程序仅展示已审核上架的在售商品
+        $store = Store::query()->find($storeId);
+        if (! $store || (int) $store->status !== 1 || $store->isExpired()) {
+            return $this->ok([], '门店正在装修中，请稍后再试', [
+                'is_renovating' => true,
+                'page' => 1,
+                'per_page' => 20,
+                'total' => 0,
+                'last_page' => 1,
+            ]);
+        }
+
+        $clean = static function (mixed $val): ?string {
+            if ($val === null) {
+                return null;
+            }
+            $s = trim((string) $val);
+            if ($s === '' || $s === 'undefined' || $s === 'null') {
+                return null;
+            }
+            return $s;
+        };
+
+        // 硬性约束：小程序仅展示当前分享门店下已审核上架的在售商品
         $query = Product::query()
             ->withoutGlobalScopes()
             ->with(['conditionGrade'])
-            ->where('status', ProductStatus::OnSale->value);
+            ->where('status', ProductStatus::OnSale->value)
+            ->where('store_id', $storeId);
 
-        if ($storeId > 0) {
-            $query->where('store_id', $storeId);
+        if (($v = $clean($request->query('category_l1_id'))) !== null && is_numeric($v)) {
+            $query->where('category_l1_id', (int) $v);
         }
-        if ($request->filled('category_l1_id')) {
-            $query->where('category_l1_id', (int) $request->query('category_l1_id'));
+        if (($v = $clean($request->query('category_l2_id'))) !== null && is_numeric($v)) {
+            $query->where('category_l2_id', (int) $v);
         }
-        if ($request->filled('category_l2_id')) {
-            $query->where('category_l2_id', (int) $request->query('category_l2_id'));
+        if (($v = $clean($request->query('category_l3_id'))) !== null && is_numeric($v)) {
+            $query->where('category_l3_id', (int) $v);
         }
-        if ($request->filled('category_l3_id')) {
-            $query->where('category_l3_id', (int) $request->query('category_l3_id'));
+        if (($v = $clean($request->query('device_type'))) !== null && is_numeric($v)) {
+            $query->where('device_type', (int) $v);
         }
-        if ($request->filled('device_type')) {
-            $query->where('device_type', (int) $request->query('device_type'));
-        }
-        if ($request->filled('condition_grade_ids')) {
-            $ids = array_filter(array_map('intval', explode(',', (string) $request->query('condition_grade_ids'))));
+        if (($v = $clean($request->query('condition_grade_ids'))) !== null) {
+            $ids = array_filter(array_map('intval', explode(',', $v)));
             if ($ids !== []) {
                 $query->whereIn('condition_grade_id', $ids);
             }
         }
-        if ($request->filled('min_price')) {
-            $query->where('price_peer', '>=', (float) $request->query('min_price'));
+        if (($v = $clean($request->query('min_price'))) !== null && is_numeric($v)) {
+            $query->where('price_peer', '>=', (float) $v);
         }
-        if ($request->filled('max_price')) {
-            $query->where('price_peer', '<=', (float) $request->query('max_price'));
+        if (($v = $clean($request->query('max_price'))) !== null && is_numeric($v)) {
+            $query->where('price_peer', '<=', (float) $v);
         }
-        if ($request->filled('keyword')) {
-            $kw = trim((string) $request->query('keyword'));
+        if (($kw = $clean($request->query('keyword'))) !== null) {
             $query->where(fn ($q) => $q->where('title', 'like', "%{$kw}%")->orWhere('imei', 'like', "%{$kw}%")->orWhere('imei_last4', 'like', "%{$kw}%"));
         }
 
         // 动态属性 AND 组合筛选
-        if ($request->filled('attr_filters')) {
-            $filters = json_decode((string) $request->query('attr_filters'), true);
+        if (($rawFilters = $clean($request->query('attr_filters'))) !== null) {
+            $filters = json_decode($rawFilters, true);
             if (is_array($filters)) {
                 foreach ($filters as $attrId => $optionId) {
+                    if (! is_numeric($attrId) || ! is_numeric($optionId)) {
+                        continue;
+                    }
                     $query->whereHas('attributeValues', fn ($q) => $q
                         ->where('attribute_id', (int) $attrId)
                         ->where('option_id', (int) $optionId));
