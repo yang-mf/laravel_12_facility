@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Catalog\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
 
@@ -26,6 +27,11 @@ class Category extends Model
         'sort' => 'integer',
         'status' => 'integer',
     ];
+
+    public function children(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id');
+    }
 
     public static function cacheVersion(): int
     {

@@ -33,9 +33,77 @@ class CatalogController extends Controller
         return $this->ok($data);
     }
 
-    public function flatCategories(): JsonResponse
+    public function flatCategories(Request $request): JsonResponse
     {
-        return $this->ok(Category::query()->orderBy('level')->orderBy('sort')->orderBy('id')->get());
+        $query = Category::query()->withCount('children');
+
+        $hasParentFilter = $request->has('parent_id') && $request->query('parent_id') !== '' && is_numeric($request->query('parent_id'));
+        $hasLevelFilter = $request->has('level') && $request->query('level') !== '' && is_numeric($request->query('level'));
+        $keyword = trim((string) $request->query('keyword', ''));
+        $hasKeyword = $keyword !== '' && $keyword !== 'undefined' && $keyword !== 'null';
+
+        if ($hasParentFilter) {
+            $query->where('parent_id', (int) $request->query('parent_id'));
+        }
+        if ($hasLevelFilter) {
+            $query->where('level', (int) $request->query('level'));
+        }
+        if ($hasKeyword) {
+            $query->where('name', 'like', "%{$keyword}%");
+        }
+
+        if ($hasParentFilter || $hasLevelFilter) {
+            $query->orderBy('sort')->orderBy('id');
+        } else {
+            $query->orderBy('level')->orderBy('sort')->orderBy('id');
+        }
+
+        $withPath = filter_var($request->query('with_path', false), FILTER_VALIDATE_BOOLEAN);
+        $attachParentPath = static function (array $items) use ($withPath): array {
+            if (! $withPath || $items === []) {
+                return $items;
+            }
+            $ancestorIds = [];
+            foreach ($items as $item) {
+                $parts = array_filter(explode('/', trim((string) ($item['path'] ?? ''), '/')));
+                foreach ($parts as $pid) {
+                    $num = (int) $pid;
+                    if ($num > 0 && $num !== (int) $item['id']) {
+                        $ancestorIds[$num] = true;
+                    }
+                }
+            }
+            $nameMap = $ancestorIds === []
+                ? []
+                : Category::query()->whereIn('id', array_keys($ancestorIds))->pluck('name', 'id')->all();
+
+            foreach ($items as &$item) {
+                $parts = array_filter(explode('/', trim((string) ($item['path'] ?? ''), '/')));
+                $names = [];
+                foreach ($parts as $pid) {
+                    $num = (int) $pid;
+                    if ($num > 0 && $num !== (int) $item['id'] && isset($nameMap[$num])) {
+                        $names[] = $nameMap[$num];
+                    }
+                }
+                $item['parent_path'] = implode(' / ', $names);
+            }
+            unset($item);
+
+            return $items;
+        };
+
+        if ($request->filled('page') || $request->filled('per_page')) {
+            $perPage = min(max((int) $request->query('per_page', 30), 1), 200);
+            $paginator = $query->paginate($perPage);
+            $items = $attachParentPath(collect($paginator->items())->map(fn (Category $c) => $c->toArray())->all());
+
+            return $this->paginated($paginator, $items);
+        }
+
+        $items = $attachParentPath($query->get()->toArray());
+
+        return $this->ok($items);
     }
 
     public function attributes(Request $request): JsonResponse
