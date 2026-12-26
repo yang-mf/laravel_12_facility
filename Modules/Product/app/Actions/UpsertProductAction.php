@@ -65,13 +65,22 @@ class UpsertProductAction
             $data['custom_attrs'] ?? []
         );
 
-        // 4. 自动拼接推荐标题（留空时）
+        // 4. 自动拼接推荐标题（留空时，官方颜色名优先于基础色系）
         $title = trim((string) ($data['title'] ?? ''));
         if ($title === '') {
             $parts = [$l3->name];
+            $specByCode = [];
             foreach ($built['specs_snapshot'] as $spec) {
-                if (! ($spec['isCustom'] ?? false) && in_array($spec['code'], ['storage', 'color', 'channel', 'tab_storage', 'tab_color', 'watch_size'], true)) {
-                    $parts[] = $spec['value'];
+                if (! ($spec['isCustom'] ?? false)) {
+                    $specByCode[$spec['code']] = $spec['value'];
+                }
+            }
+            $storage = $specByCode['storage'] ?? $specByCode['tab_storage'] ?? $specByCode['watch_size'] ?? '';
+            $color = $specByCode['color_name'] ?? $specByCode['color_family'] ?? $specByCode['color'] ?? $specByCode['tab_color'] ?? '';
+            $channel = $specByCode['channel'] ?? '';
+            foreach ([$storage, $color, $channel] as $val) {
+                if (trim((string) $val) !== '') {
+                    $parts[] = trim((string) $val);
                 }
             }
             $title = implode(' ', $parts);

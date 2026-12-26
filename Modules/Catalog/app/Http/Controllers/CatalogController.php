@@ -40,7 +40,21 @@ class CatalogController extends Controller
 
     public function attributes(Request $request): JsonResponse
     {
-        $query = CategoryAttribute::query()->with('options')->orderBy('sort')->orderBy('id');
+        $isAdminRoute = $request->is('api/admin/*');
+
+        $query = CategoryAttribute::query()
+            ->with(['options' => function ($q) use ($isAdminRoute) {
+                if (! $isAdminRoute) {
+                    $q->where('status', 1);
+                }
+                $q->orderBy('sort')->orderBy('id');
+            }])
+            ->orderBy('sort')
+            ->orderBy('id');
+
+        if (! $isAdminRoute) {
+            $query->where('status', 1);
+        }
 
         if ($request->filled('category_l1_id')) {
             $query->where('category_id', (int) $request->query('category_l1_id'));

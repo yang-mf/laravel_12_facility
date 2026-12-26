@@ -183,20 +183,21 @@ class DatabaseSeeder extends Seeder
             $m->update(['path' => $l2Huawei->path.$m->id.'/']);
         }
 
-        // 7. 手机动态属性模板
+        // 7. 手机动态属性模板（严格按业务顺序排列）
         $phoneAttrs = [
             ['code' => 'battery_health', 'name' => '电池健康', 'input_type' => 'number', 'unit' => '%', 'is_required' => true, 'is_filterable' => false, 'is_card_highlight' => true, 'options' => []],
-            ['code' => 'storage', 'name' => '内存', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => true, 'is_card_highlight' => false, 'options' => ['128G', '256G', '512G', '1T']],
-            ['code' => 'color', 'name' => '颜色', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => true, 'is_card_highlight' => false, 'options' => ['银色', '星宇橙色', '深空黑', '原色钛金属', '雅川青']],
-            ['code' => 'channel', 'name' => '购买渠道', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => false, 'is_card_highlight' => false, 'options' => ['国行', '港版', '美版']],
+            ['code' => 'storage', 'name' => '内存', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => true, 'is_card_highlight' => false, 'options' => ['64G', '128G', '256G', '512G', '1T', '2T']],
+            ['code' => 'color_family', 'name' => '基础色系', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => true, 'is_card_highlight' => false, 'options' => ['黑色', '白色', '银灰', '金', '蓝', '绿', '紫', '粉', '红', '橙', '棕', '钛金属或原色', '其他']],
+            ['code' => 'color_name', 'name' => '官方颜色名', 'input_type' => 'text', 'unit' => '', 'is_required' => false, 'is_filterable' => false, 'is_card_highlight' => false, 'options' => []],
+            ['code' => 'channel', 'name' => '购买渠道', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => true, 'is_card_highlight' => false, 'options' => ['国行', '港版', '澳门版', '台版', '美版', '日版', '韩版', '欧版(国际版)', '其他']],
             ['code' => 'sub_model', 'name' => '小型号', 'input_type' => 'text', 'unit' => '', 'is_required' => false, 'is_filterable' => false, 'is_card_highlight' => false, 'options' => []],
             ['code' => 'os_version', 'name' => '系统版本', 'input_type' => 'text', 'unit' => '', 'is_required' => false, 'is_filterable' => false, 'is_card_highlight' => false, 'options' => []],
-            ['code' => 'warranty', 'name' => '店保', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => false, 'is_card_highlight' => false, 'options' => ['30天', '90天', '180天', '过保']],
+            ['code' => 'warranty', 'name' => '店保', 'input_type' => 'select', 'unit' => '', 'is_required' => true, 'is_filterable' => true, 'is_card_highlight' => false, 'options' => ['7天', '15天', '30天', '90天', '180天', '1年', '原厂在保', '过保']],
             ['code' => 'cycle_count', 'name' => '电池循环次数', 'input_type' => 'number', 'unit' => '次', 'is_required' => false, 'is_filterable' => false, 'is_card_highlight' => false, 'options' => []],
         ];
 
         foreach ($phoneAttrs as $idx => $def) {
-            $attr = CategoryAttribute::query()->firstOrCreate(
+            $attr = CategoryAttribute::query()->updateOrCreate(
                 ['category_id' => $l1Phone->id, 'code' => $def['code']],
                 [
                     'name' => $def['name'],
@@ -211,7 +212,7 @@ class DatabaseSeeder extends Seeder
                 ]
             );
             foreach ($def['options'] as $oIdx => $label) {
-                CategoryAttributeOption::query()->firstOrCreate(
+                CategoryAttributeOption::query()->updateOrCreate(
                     ['attribute_id' => $attr->id, 'label' => $label],
                     ['sort' => $oIdx + 1, 'status' => 1]
                 );
