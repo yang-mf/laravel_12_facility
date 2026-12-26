@@ -10,6 +10,7 @@ use App\Support\Enums\ProductStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Modules\Catalog\Models\Category;
@@ -52,25 +53,74 @@ class MiniAppController extends Controller
             ]);
         }
 
-        $allCats = Category::query()->where('status', 1)->orderBy('sort')->orderBy('id')->get()->toArray();
-        $buildTree = function (array $items, int $parentId = 0) use (&$buildTree): array {
-            $branch = [];
-            foreach ($items as $item) {
-                if ((int) $item['parent_id'] === $parentId) {
-                    $item['children'] = $buildTree($items, (int) $item['id']);
-                    $branch[] = $item;
+        $categoriesTree = Cache::remember(
+            Category::storeTreeCacheKey($storeId),
+            600,
+            function () use ($storeId): array {
+                $activeRows = DB::table('products')
+                    ->where('store_id', $storeId)
+                    ->where('status', ProductStatus::OnSale->value)
+                    ->whereNull('deleted_at')
+                    ->select('category_l1_id', 'category_l2_id', 'category_l3_id')
+                    ->groupBy('category_l1_id', 'category_l2_id', 'category_l3_id')
+                    ->get();
+
+                if ($activeRows->isEmpty()) {
+                    return [];
                 }
+
+                $allowedIds = [];
+                foreach ($activeRows as $row) {
+                    if ($row->category_l1_id) {
+                        $allowedIds[(int) $row->category_l1_id] = true;
+                    }
+                    if ($row->category_l2_id) {
+                        $allowedIds[(int) $row->category_l2_id] = true;
+                    }
+                    if ($row->category_l3_id) {
+                        $allowedIds[(int) $row->category_l3_id] = true;
+                    }
+                }
+
+                $allCats = Category::query()
+                    ->where('status', 1)
+                    ->whereIn('id', array_keys($allowedIds))
+                    ->orderBy('sort')
+                    ->orderBy('id')
+                    ->get()
+                    ->toArray();
+
+                $buildTree = function (array $items, int $parentId = 0) use (&$buildTree): array {
+                    $branch = [];
+                    foreach ($items as $item) {
+                        if ((int) $item['parent_id'] === $parentId) {
+                            $item['children'] = $buildTree($items, (int) $item['id']);
+                            $branch[] = $item;
+                        }
+                    }
+                    return $branch;
+                };
+
+                return $buildTree($allCats);
             }
-            return $branch;
-        };
+        );
+
+        $categoriesL1 = array_values(array_map(
+            static function (array $cat): array {
+                $copy = $cat;
+                unset($copy['children']);
+                return $copy;
+            },
+            $categoriesTree
+        ));
 
         return $this->ok([
             'store' => $store->toPublicArray(),
             'is_renovating' => false,
-            'quick_entries' => HomeQuickEntry::query()->where('status', 1)->orderBy('sort')->get(),
-            'categories_l1' => Category::query()->where('level', 1)->where('status', 1)->orderBy('sort')->get(),
-            'categories_tree' => $buildTree($allCats),
-            'condition_grades' => ConditionGrade::query()->where('status', 1)->orderBy('sort')->get(),
+            'quick_entries' => HomeQuickEntry::query()->where('status', 1)->orderBy('sort')->orderBy('id')->get(),
+            'categories_l1' => $categoriesL1,
+            'categories_tree' => $categoriesTree,
+            'condition_grades' => ConditionGrade::query()->where('status', 1)->orderBy('sort')->orderBy('id')->get(),
             'add_cart_prompt_text' => SystemConfig::getValue('add_cart_prompt_text'),
         ]);
     }

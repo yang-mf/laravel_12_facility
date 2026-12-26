@@ -19,7 +19,7 @@ class CatalogController extends Controller
 {
     use ApiResponse;
 
-    public const TREE_CACHE_KEY = 'catalog:tree:active';
+    public const TREE_CACHE_KEY = Category::TREE_CACHE_KEY;
 
     // ==================== 公共只读接口（门店 & 小程序共用） ====================
 
@@ -118,7 +118,7 @@ class CatalogController extends Controller
         ]);
         $category->update(['path' => $parentPath.$category->id.'/']);
 
-        Cache::forget(self::TREE_CACHE_KEY);
+        Category::forgetTreeCache();
 
         return $this->ok($category->fresh(), '分类创建成功');
     }
@@ -137,7 +137,7 @@ class CatalogController extends Controller
         }
 
         $category->update($data);
-        Cache::forget(self::TREE_CACHE_KEY);
+        Category::forgetTreeCache();
 
         return $this->ok($category->fresh(), '分类已更新');
     }
@@ -150,7 +150,7 @@ class CatalogController extends Controller
         }
 
         $category->delete();
-        Cache::forget(self::TREE_CACHE_KEY);
+        Category::forgetTreeCache();
 
         return $this->ok(null, '分类已删除');
     }

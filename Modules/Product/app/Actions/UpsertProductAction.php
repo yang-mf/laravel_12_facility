@@ -245,6 +245,7 @@ class UpsertProductAction
             ->count();
 
         Store::query()->whereKey($storeId)->update(['on_sale_count' => $count]);
+        Category::forgetStoreTreeCache($storeId);
     }
 
     private function buildSpecsSnapshot(int $categoryL1Id, array $attributeValues, array $customAttrs): array
