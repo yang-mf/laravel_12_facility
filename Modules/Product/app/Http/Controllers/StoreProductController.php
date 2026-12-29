@@ -24,6 +24,10 @@ class StoreProductController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        /** @var Admin $operator */
+        $operator = $request->user();
+        $canViewCost = $this->operatorHasPermission($operator, 'product:cost');
+
         $query = Product::query()
             ->with(['conditionGrade', 'attributeValues'])
             ->orderByDesc('updated_at');
@@ -37,17 +41,26 @@ class StoreProductController extends Controller
             $query->where(fn ($q) => $q->where('title', 'like', "%{$kw}%")->orWhere('imei', 'like', "%{$kw}%"));
         }
 
-        return $this->paginated($query->paginate((int) $request->query('per_page', 20)));
+        $paginator = $query->paginate(min(max((int) $request->query('per_page', 20), 1), 100));
+        $items = collect($paginator->items())
+            ->map(fn (Product $p) => $p->toStoreArray($canViewCost))
+            ->all();
+
+        return $this->paginated($paginator, $items);
     }
 
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        /** @var Admin $operator */
+        $operator = $request->user();
+        $canViewCost = $this->operatorHasPermission($operator, 'product:cost');
+
         $product = Product::query()
             ->with(['conditionGrade', 'attributeValues'])
             ->where('store_id', StoreContext::id())
             ->findOrFail($id);
 
-        return $this->ok($product);
+        return $this->ok($product->toStoreArray($canViewCost));
     }
 
     /**
@@ -65,16 +78,21 @@ class StoreProductController extends Controller
             ->where('active_imei_key', StoreContext::id().':'.$imei)
             ->first();
 
+        /** @var Admin $operator */
+        $operator = $request->user();
+        $canViewCost = $this->operatorHasPermission($operator, 'product:cost');
+
         if ($active) {
             return $this->ok([
                 'state' => 'active_exists',
-                'product' => $active,
+                'product' => $active->toStoreArray($canViewCost),
                 'message' => "该 IMEI 已存在于本店（状态：{$active->status->label()}）",
             ]);
         }
 
         $sold = Product::query()
             ->with(['conditionGrade', 'attributeValues'])
+            ->where('store_id', StoreContext::id())
             ->where('imei', $imei)
             ->where('status', ProductStatus::Sold->value)
             ->orderByDesc('sold_at')
@@ -83,7 +101,7 @@ class StoreProductController extends Controller
         if ($sold) {
             return $this->ok([
                 'state' => 'sold_history',
-                'product' => $sold,
+                'product' => $sold->toStoreArray($canViewCost),
                 'message' => '检测到本店历史已售记录，可一键复用型号与参数重新录货',
             ]);
         }
@@ -105,7 +123,8 @@ class StoreProductController extends Controller
             return $this->fail('当前角色缺少提交审核权限（product:submit），请保存草稿', 403);
         }
 
-        $product = $action->execute($data, $operator);
+        $canCost = $this->operatorHasPermission($operator, 'product:cost');
+        $product = $action->execute($data, $operator, null, $canCost);
 
         $msg = match ($product->status) {
             ProductStatus::PendingAudit => '已提交总后台审核，通过后自动在小程序上架',
@@ -113,7 +132,7 @@ class StoreProductController extends Controller
             default => '已保存草稿，可在 PC 或小程序继续完善后提交审核',
         };
 
-        return $this->ok($product->load(['conditionGrade', 'attributeValues']), $msg);
+        return $this->ok($product->load(['conditionGrade', 'attributeValues'])->toStoreArray($canCost), $msg);
     }
 
     public function update(Request $request, int $id, UpsertProductAction $action): JsonResponse
@@ -127,13 +146,14 @@ class StoreProductController extends Controller
             return $this->fail('当前角色缺少提交审核权限（product:submit），请保存草稿', 403);
         }
 
-        $updated = $action->execute($data, $operator, $product);
+        $canCost = $this->operatorHasPermission($operator, 'product:cost');
+        $updated = $action->execute($data, $operator, $product, $canCost);
 
         $msg = $updated->status === ProductStatus::PendingAudit
             ? '已保存修改并提交/退回总后台审核'
             : '商品已更新';
 
-        return $this->ok($updated->load(['conditionGrade', 'attributeValues']), $msg);
+        return $this->ok($updated->load(['conditionGrade', 'attributeValues'])->toStoreArray($canCost), $msg);
     }
 
     public function submitAudit(Request $request, int $id, UpsertProductAction $action): JsonResponse
@@ -146,7 +166,9 @@ class StoreProductController extends Controller
         /** @var Admin $operator */
         $operator = $request->user();
         $store = Store::query()->findOrFail(StoreContext::id());
-        $canSkip = ! SystemConfig::getValue('product_audit_enabled', true) || $store->skip_audit;
+        // 被平台强制下架的商品必须重新经过人工审核，不能走免审直接上架
+        $canSkip = ! $product->forced_off_shelf
+            && (! SystemConfig::getValue('product_audit_enabled', true) || $store->skip_audit);
 
         $nextStatus = $canSkip ? ProductStatus::OnSale : ProductStatus::PendingAudit;
         $product->update([
@@ -174,21 +196,22 @@ class StoreProductController extends Controller
         }
         $action->syncStoreOnSaleCount($product->store_id);
 
-        return $this->ok($product->fresh(), $canSkip ? '免审生效，已上架' : '已提交总后台审核');
+        $canViewCost = $this->operatorHasPermission($operator, 'product:cost');
+
+        return $this->ok($product->fresh()->toStoreArray($canViewCost), $canSkip ? '免审生效，已上架' : '已提交总后台审核');
     }
 
     public function batchSubmitAudit(Request $request, UpsertProductAction $action): JsonResponse
     {
         $data = $request->validate([
-            'ids' => ['required', 'array', 'min:1'],
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
             'ids.*' => ['integer'],
         ]);
 
         /** @var Admin $operator */
         $operator = $request->user();
         $store = Store::query()->findOrFail(StoreContext::id());
-        $canSkip = ! SystemConfig::getValue('product_audit_enabled', true) || $store->skip_audit;
-        $nextStatus = $canSkip ? ProductStatus::OnSale : ProductStatus::PendingAudit;
+        $storeCanSkip = ! SystemConfig::getValue('product_audit_enabled', true) || $store->skip_audit;
 
         $products = Product::query()
             ->where('store_id', StoreContext::id())
@@ -197,6 +220,8 @@ class StoreProductController extends Controller
             ->get();
 
         foreach ($products as $product) {
+            $itemCanSkip = $storeCanSkip && ! $product->forced_off_shelf;
+            $nextStatus = $itemCanSkip ? ProductStatus::OnSale : ProductStatus::PendingAudit;
             $product->update([
                 'status' => $nextStatus,
                 'submitted_at' => now(),
@@ -210,6 +235,9 @@ class StoreProductController extends Controller
                 'store_id' => $product->store_id,
                 'submitter_name' => $operator->real_name,
                 'action' => AuditAction::Submit->value,
+                'reason' => $product->has_sensitive_hit
+                    ? '系统预检命中敏感词：'.implode('、', $product->sensitive_keywords ?? [])
+                    : null,
                 'snapshot_json' => $product->makeAuditSnapshot(),
                 'created_at' => now(),
             ]);
@@ -244,11 +272,14 @@ class StoreProductController extends Controller
         ]);
 
         $action->syncStoreOnSaleCount($product->store_id);
+        /** @var Admin $operator */
+        $operator = $request->user();
+        $canViewCost = $this->operatorHasPermission($operator, 'product:cost');
 
-        return $this->ok($product->fresh(), $needReaudit ? '改价已提交重审' : '同行价已更新');
+        return $this->ok($product->fresh()->toStoreArray($canViewCost), $needReaudit ? '改价已提交重审' : '同行价已更新');
     }
 
-    public function offShelf(int $id, UpsertProductAction $action): JsonResponse
+    public function offShelf(Request $request, int $id, UpsertProductAction $action): JsonResponse
     {
         $product = Product::query()->where('store_id', StoreContext::id())->findOrFail($id);
         if ($product->status === ProductStatus::Sold) {
@@ -257,8 +288,11 @@ class StoreProductController extends Controller
 
         $product->update(['status' => ProductStatus::OffShelf]);
         $action->syncStoreOnSaleCount($product->store_id);
+        /** @var Admin $operator */
+        $operator = $request->user();
+        $canViewCost = $this->operatorHasPermission($operator, 'product:cost');
 
-        return $this->ok($product->fresh(), '商品已下架');
+        return $this->ok($product->fresh()->toStoreArray($canViewCost), '商品已下架');
     }
 
     public function markSold(Request $request, int $id, UpsertProductAction $action): JsonResponse
@@ -268,21 +302,34 @@ class StoreProductController extends Controller
             return $this->fail('该商品已标记已售', 422);
         }
 
+        $rawSold = $request->input('sold_price');
+        if ($rawSold === '' || $rawSold === 'null' || $rawSold === 'undefined') {
+            $request->merge(['sold_price' => null]);
+        }
+
         $data = $request->validate([
-            'sold_price' => ['required', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
+            'sold_price' => ['nullable', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
         ]);
+
+        $soldPriceVal = isset($data['sold_price']) && $data['sold_price'] !== null
+            ? (float) $data['sold_price']
+            : null;
 
         $product->update([
             'status' => ProductStatus::Sold,
-            'sold_price' => number_format((float) $data['sold_price'], 2, '.', ''),
+            'sold_price' => $soldPriceVal !== null ? number_format($soldPriceVal, 2, '.', '') : null,
             'sold_at' => now(),
             'active_imei_key' => null, // 释放 IMEI 唯一键，允许二次回收重录
         ]);
 
-        $action->recordDailySold($product->store_id, (float) $data['sold_price']);
+        $action->recordDailySold($product->store_id, $soldPriceVal);
         $action->syncStoreOnSaleCount($product->store_id);
 
-        return $this->ok($product->fresh(), '已标记为已售，IMEI 已释放支持二次回收');
+        /** @var Admin $operator */
+        $operator = $request->user();
+        $canViewCost = $this->operatorHasPermission($operator, 'product:cost');
+
+        return $this->ok($product->fresh()->toStoreArray($canViewCost), '已标记为已售，IMEI 已释放支持二次回收');
     }
 
     public function auditLogs(int $id): JsonResponse
@@ -303,6 +350,15 @@ class StoreProductController extends Controller
 
     private function validatePayload(Request $request, bool $isUpdate = false): array
     {
+        foreach (['cost_price', 'stocked_at'] as $nullableField) {
+            if ($request->has($nullableField)) {
+                $raw = $request->input($nullableField);
+                if ($raw === '' || $raw === 'null' || $raw === 'undefined') {
+                    $request->merge([$nullableField => null]);
+                }
+            }
+        }
+
         return $request->validate([
             'imei' => $isUpdate
                 ? ['sometimes', 'string', 'min:4', 'max:64']
@@ -314,6 +370,8 @@ class StoreProductController extends Controller
             'device_type' => ['nullable', 'in:1,2'],
             'condition_grade_id' => ['nullable', 'integer', 'exists:condition_grades,id'],
             'price_peer' => ['required', 'numeric', 'min:0.01', 'max:99999999.99', 'decimal:0,2'],
+            'cost_price' => ['nullable', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
+            'stocked_at' => ['nullable', 'date'],
             'images' => ['required', 'array', 'min:1', 'max:9'],
             'images.*' => ['string', 'max:500'],
             'attribute_values' => ['nullable', 'array'],

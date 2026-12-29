@@ -36,12 +36,22 @@ class UploadController extends Controller
         $filename = Str::uuid()->toString().'.'.$normalizedExt;
         $relativePath = "{$folder}/".date('Y/m')."/{$filename}";
 
+        $user = $request->user();
+        if ($user instanceof Admin && $user->store_id !== null) {
+            if (! in_array($folder, ['products', 'stores', 'announcements'], true)) {
+                return $this->fail('门店账号无权上传至该目录', 403);
+            }
+            $storeCheck = Store::query()->find($user->store_id);
+            if (! $storeCheck || (int) $storeCheck->status !== 1 || $storeCheck->isExpired()) {
+                return $this->fail('门店已停用或已到期，暂停上传图片', 403);
+            }
+        }
+
         // 使用 Intervention Image v3 压缩并按门店设置合成右下角水印
         $manager = ImageManager::gd();
         $image = $manager->read($file->getRealPath());
         $image->scaleDown(width: 1440, height: 1440);
 
-        $user = $request->user();
         $fontPath = (string) config('app.watermark_font_path', env('WATERMARK_FONT_PATH', ''));
         if (
             $folder === 'products'
@@ -88,7 +98,7 @@ class UploadController extends Controller
             $path = (string) Str::after($path, '/storage/');
         }
         $path = ltrim($path, '/');
-        if ($path === '' || str_contains($path, '..')) {
+        if ($path === '' || str_contains($path, '..') || ! preg_match('#^(products|stores|quick-entries|announcements)/\d{4}/\d{2}/[a-zA-Z0-9._-]+$#', $path)) {
             return $this->fail('非法文件路径', 422);
         }
 

@@ -28,9 +28,6 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(fu
     Route::get('/config', [ConfigController::class, 'show']);
 
     Route::get('/announcements', [AnnouncementController::class, 'adminIndex']);
-    Route::post('/announcements', [AnnouncementController::class, 'adminStore']);
-    Route::put('/announcements/{id}', [AnnouncementController::class, 'adminUpdate'])->whereNumber('id');
-    Route::delete('/announcements/{id}', [AnnouncementController::class, 'adminDestroy'])->whereNumber('id');
 
     Route::middleware('perm:rbac:manage')->group(function () {
         Route::put('/roles/{role}', [RbacController::class, 'updateRole']);
@@ -38,6 +35,9 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(fu
         Route::put('/admins/{admin}', [RbacController::class, 'updateAdmin']);
         Route::patch('/admins/{admin}/reset-password', [RbacController::class, 'resetPassword']);
         Route::put('/config', [ConfigController::class, 'update']);
+        Route::post('/announcements', [AnnouncementController::class, 'adminStore']);
+        Route::put('/announcements/{id}', [AnnouncementController::class, 'adminUpdate'])->whereNumber('id');
+        Route::delete('/announcements/{id}', [AnnouncementController::class, 'adminDestroy'])->whereNumber('id');
     });
 });
 
@@ -45,7 +45,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(fu
 Route::prefix('store/announcements')->middleware(['auth:sanctum', 'store.account'])->group(function () {
     Route::get('/', [AnnouncementController::class, 'storeIndex']);
 
-    Route::middleware('store.active')->group(function () {
+    Route::middleware(['store.active', 'perm:announcement:manage'])->group(function () {
         Route::post('/', [AnnouncementController::class, 'storeStore']);
         Route::put('/{id}', [AnnouncementController::class, 'storeUpdate'])->whereNumber('id');
         Route::delete('/{id}', [AnnouncementController::class, 'storeDestroy'])->whereNumber('id');

@@ -19,6 +19,7 @@ use Modules\Catalog\Models\HomeQuickEntry;
 use Modules\Product\Models\Product;
 use Modules\Statistics\Models\DailyStoreStat;
 use Modules\Store\Models\Store;
+use Modules\System\Models\Announcement;
 use Modules\System\Models\SystemConfig;
 
 class MiniAppController extends Controller
@@ -49,6 +50,7 @@ class MiniAppController extends Controller
                 'categories_l1' => [],
                 'categories_tree' => [],
                 'condition_grades' => [],
+                'latest_announcement' => null,
                 'add_cart_prompt_text' => SystemConfig::getValue('add_cart_prompt_text'),
             ]);
         }
@@ -114,6 +116,14 @@ class MiniAppController extends Controller
             $categoriesTree
         ));
 
+        $latestNotice = Announcement::query()
+            ->with('store:id,name')
+            ->active()
+            ->visibleToStore($storeId)
+            ->orderByDesc('is_pinned')
+            ->orderByDesc('id')
+            ->first();
+
         return $this->ok([
             'store' => $store->toPublicArray(),
             'is_renovating' => false,
@@ -121,6 +131,7 @@ class MiniAppController extends Controller
             'categories_l1' => $categoriesL1,
             'categories_tree' => $categoriesTree,
             'condition_grades' => ConditionGrade::query()->where('status', 1)->orderBy('sort')->orderBy('id')->get(),
+            'latest_announcement' => $latestNotice?->toPublicArray(),
             'add_cart_prompt_text' => SystemConfig::getValue('add_cart_prompt_text'),
         ]);
     }
@@ -216,9 +227,10 @@ class MiniAppController extends Controller
             default => $query->orderByDesc('published_at'),
         };
 
-        $paginator = $query->paginate((int) $request->query('per_page', 18));
+        $paginator = $query->paginate(min(max((int) $request->query('per_page', 18), 1), 100));
         $items = collect($paginator->items())->map(function (Product $p): array {
             $arr = $p->toArray();
+            unset($arr['cost_price'], $arr['sold_price'], $arr['stocked_at'], $arr['active_imei_key']);
             $arr['imei'] = $p->maskedImei();
             $arr['imei_masked'] = $p->maskedImei();
             return $arr;
@@ -246,6 +258,7 @@ class MiniAppController extends Controller
         $product->increment('view_count');
 
         $payload = $product->toArray();
+        unset($payload['cost_price'], $payload['sold_price'], $payload['stocked_at'], $payload['active_imei_key']);
         $payload['imei'] = $product->maskedImei();
         $payload['imei_masked'] = $product->maskedImei();
         $payload['store'] = $store->toPublicArray();
@@ -281,7 +294,11 @@ class MiniAppController extends Controller
         };
 
         if (! empty($data['product_id']) && in_array($data['event_type'], ['open_contact', 'copy_phone', 'make_call', 'click_add_cart_prompt'], true)) {
-            Product::query()->withoutGlobalScopes()->whereKey((int) $data['product_id'])->increment('contact_click_count');
+            Product::query()
+                ->withoutGlobalScopes()
+                ->where('store_id', (int) $data['store_id'])
+                ->whereKey((int) $data['product_id'])
+                ->increment('contact_click_count');
         }
 
         return $this->ok(null, 'recorded');

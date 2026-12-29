@@ -37,7 +37,7 @@ class AdminProductAuditController extends Controller
             $query->where(fn ($q) => $q->where('title', 'like', "%{$kw}%")->orWhere('imei', 'like', "%{$kw}%")->orWhere('spu_code', 'like', "%{$kw}%"));
         }
 
-        return $this->paginated($query->paginate((int) $request->query('per_page', 20)));
+        return $this->paginated($query->paginate(min(max((int) $request->query('per_page', 20), 1), 100)));
     }
 
     public function auditQueue(): JsonResponse
@@ -101,7 +101,7 @@ class AdminProductAuditController extends Controller
     public function batchApprove(Request $request, UpsertProductAction $action): JsonResponse
     {
         $data = $request->validate([
-            'ids' => ['required', 'array', 'min:1'],
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
             'ids.*' => ['integer'],
         ]);
 

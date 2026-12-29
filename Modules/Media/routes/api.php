@@ -7,5 +7,5 @@ use Modules\Media\Http\Controllers\UploadController;
 
 Route::middleware('auth:sanctum')->prefix('media')->group(function () {
     Route::post('/upload', [UploadController::class, 'upload']);
-    Route::delete('/', [UploadController::class, 'destroy']);
+    Route::delete('/', [UploadController::class, 'destroy'])->middleware(['platform.admin', 'perm:rbac:manage']);
 });

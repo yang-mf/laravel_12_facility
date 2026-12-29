@@ -216,6 +216,13 @@ class AnnouncementController extends Controller
             }
         }
 
+        if (! empty($data['start_at']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $data['start_at'])) {
+            $data['start_at'] = $data['start_at'].' 00:00:00';
+        }
+        if (! empty($data['end_at']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $data['end_at'])) {
+            $data['end_at'] = $data['end_at'].' 23:59:59';
+        }
+
         if (! empty($data['start_at']) && ! empty($data['end_at'])) {
             if (strtotime((string) $data['end_at']) < strtotime((string) $data['start_at'])) {
                 abort(response()->json([

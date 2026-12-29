@@ -7,6 +7,7 @@ namespace Modules\Product\Actions;
 use App\Support\Enums\AuditAction;
 use App\Support\Enums\ProductStatus;
 use App\Support\StoreContext;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Catalog\Models\Category;
@@ -23,7 +24,7 @@ use Modules\System\Models\SystemConfig;
  */
 class UpsertProductAction
 {
-    public function execute(array $data, Admin $operator, ?Product $existing = null): Product
+    public function execute(array $data, Admin $operator, ?Product $existing = null, bool $canEditCost = false): Product
     {
         $storeId = StoreContext::id() ?? (int) $operator->store_id;
         $store = Store::query()->findOrFail($storeId);
@@ -110,10 +111,44 @@ class UpsertProductAction
         $canSkipAudit = ! $auditEnabled || $store->skip_audit;
         $formattedPeerPrice = number_format((float) $data['price_peer'], 2, '.', '');
 
+        // 5.5 入库时间校验（默认当前时间，不可大于当前时间）
+        if (array_key_exists('stocked_at', $data) && trim((string) ($data['stocked_at'] ?? '')) !== '') {
+            try {
+                $stockedAt = Carbon::parse((string) $data['stocked_at'], config('app.timezone'));
+            } catch (\Throwable) {
+                throw ValidationException::withMessages([
+                    'stocked_at' => '入库时间格式不正确',
+                ]);
+            }
+            if ($stockedAt->gt(now()->addMinutes(2))) {
+                throw ValidationException::withMessages([
+                    'stocked_at' => '入库时间不能大于当前时间',
+                ]);
+            }
+            if ($stockedAt->gt(now())) {
+                $stockedAt = now();
+            }
+        } elseif ($existing) {
+            $stockedAt = $existing->stocked_at ?? $existing->created_at ?? now();
+        } else {
+            $stockedAt = now();
+        }
+
+        // 5.6 成本价格（仅拥有 product:cost 权限且前端传入时才写入，避免无权限账号编辑时覆盖清空）
+        $shouldWriteCost = $canEditCost && array_key_exists('cost_price', $data);
+        $formattedCostPrice = null;
+        if ($shouldWriteCost) {
+            $rawCost = $data['cost_price'];
+            $formattedCostPrice = ($rawCost === null || trim((string) $rawCost) === '')
+                ? null
+                : number_format((float) $rawCost, 2, '.', '');
+        }
+
         return DB::transaction(function () use (
             $data, $existing, $operator, $store, $storeId, $imei, $activeKey,
             $title, $images, $coverImage, $remark, $built, $sensitiveKeywords,
-            $hasSensitiveHit, $submitAudit, $canSkipAudit, $auditOnPriceChange, $formattedPeerPrice
+            $hasSensitiveHit, $submitAudit, $canSkipAudit, $auditOnPriceChange,
+            $formattedPeerPrice, $stockedAt, $shouldWriteCost, $formattedCostPrice
         ): Product {
             $previousStatus = $existing?->status;
             $triggeredAutoResubmit = false;
@@ -154,6 +189,7 @@ class UpsertProductAction
                 'device_type' => (int) ($data['device_type'] ?? 1),
                 'condition_grade_id' => $data['condition_grade_id'] ?? null,
                 'price_peer' => number_format((float) $data['price_peer'], 2, '.', ''),
+                'stocked_at' => $stockedAt,
                 'cover_image' => $coverImage,
                 'images' => $images,
                 'custom_attrs' => $built['clean_custom_attrs'],
@@ -165,6 +201,10 @@ class UpsertProductAction
                 'publish_source' => (int) ($data['publish_source'] ?? 1),
                 'updated_by' => $operator->id,
             ];
+
+            if ($shouldWriteCost) {
+                $attributes['cost_price'] = $formattedCostPrice;
+            }
 
             if ($status === ProductStatus::PendingAudit) {
                 $attributes['submitted_at'] = now();
@@ -227,13 +267,15 @@ class UpsertProductAction
         $stat->increment('published_count');
     }
 
-    public function recordDailySold(int $storeId, float $soldPrice): void
+    public function recordDailySold(int $storeId, ?float $soldPrice): void
     {
         $stat = DailyStoreStat::query()->firstOrCreate(
             ['stat_date' => now()->toDateString(), 'store_id' => $storeId]
         );
         $stat->increment('sold_count');
-        $stat->increment('sold_amount', $soldPrice);
+        if ($soldPrice !== null && $soldPrice > 0) {
+            $stat->increment('sold_amount', $soldPrice);
+        }
     }
 
     public function syncStoreOnSaleCount(int $storeId): void

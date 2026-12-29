@@ -35,6 +35,9 @@ class DatabaseSeeder extends Seeder
             ['group' => '门店端', 'name' => 'product:sold', 'display' => '手动标记已售'],
             ['group' => '门店端', 'name' => 'store:staff', 'display' => '店内员工与店铺资料'],
             ['group' => '门店端', 'name' => 'stats:store', 'display' => '查看本店数据统计'],
+            ['group' => '门店端', 'name' => 'product:cost', 'display' => '查看/录入商品成本价'],
+            ['group' => '门店端', 'name' => 'stats:finance', 'display' => '查看门店资金与毛利看板'],
+            ['group' => '门店端', 'name' => 'announcement:manage', 'display' => '发布/管理本店公告'],
         ];
 
         foreach ($permDefs as $idx => $def) {
@@ -59,7 +62,7 @@ class DatabaseSeeder extends Seeder
             [
                 'name' => 'store_owner', 'display' => '门店店长', 'scope' => 'store',
                 'desc' => '门店全权操作（仅限本店数据，不可改分类与跳过审核）',
-                'perms' => ['product:create', 'product:submit', 'product:price', 'product:sold', 'store:staff', 'stats:store'],
+                'perms' => ['product:create', 'product:submit', 'product:price', 'product:sold', 'product:cost', 'store:staff', 'stats:store', 'stats:finance', 'announcement:manage'],
             ],
             [
                 'name' => 'store_clerk', 'display' => '门店录货员', 'scope' => 'store',

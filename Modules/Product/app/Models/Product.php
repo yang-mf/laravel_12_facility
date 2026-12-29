@@ -34,7 +34,9 @@ class Product extends Model
         'device_type',
         'condition_grade_id',
         'price_peer',
+        'cost_price',
         'sold_price',
+        'stocked_at',
         'cover_image',
         'images',
         'custom_attrs',
@@ -59,11 +61,19 @@ class Product extends Model
         'updated_by',
     ];
 
+    /**
+     * 成本价严禁在默认序列化/对外分享接口中暴露，仅门店内部有权限接口显式放行
+     */
+    protected $hidden = [
+        'cost_price',
+    ];
+
     protected $casts = [
         'status' => ProductStatus::class,
         'device_type' => DeviceType::class,
         'publish_source' => PublishSource::class,
         'price_peer' => 'decimal:2',
+        'cost_price' => 'decimal:2',
         'sold_price' => 'decimal:2',
         'images' => 'array',
         'custom_attrs' => 'array',
@@ -74,6 +84,7 @@ class Product extends Model
         'submitted_at' => 'datetime',
         'audited_at' => 'datetime',
         'published_at' => 'datetime',
+        'stocked_at' => 'datetime',
         'sold_at' => 'datetime',
     ];
 
@@ -98,6 +109,33 @@ class Product extends Model
             return $this->imei;
         }
         return '********'.substr($this->imei, -7);
+    }
+
+    public function calcStockDays(): int
+    {
+        $start = $this->stocked_at ?? $this->created_at;
+        if (! $start) {
+            return 0;
+        }
+        $end = ($this->status === ProductStatus::Sold && $this->sold_at) ? $this->sold_at : now();
+
+        return max(0, (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay(), false));
+    }
+
+    public function toStoreArray(bool $canViewCost = false): array
+    {
+        $data = $this->toArray();
+        $data['stocked_at'] = ($this->stocked_at ?? $this->created_at)?->format('Y-m-d H:i:s');
+        $data['stock_days'] = $this->calcStockDays();
+        $data['is_sold_duration'] = $this->status === ProductStatus::Sold;
+
+        if ($canViewCost) {
+            $data['cost_price'] = $this->cost_price !== null ? number_format((float) $this->cost_price, 2, '.', '') : null;
+        } else {
+            unset($data['cost_price']);
+        }
+
+        return $data;
     }
 
     public function makeAuditSnapshot(): array
