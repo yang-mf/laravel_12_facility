@@ -22,7 +22,7 @@ class UploadController extends Controller
     {
         $request->validate([
             'file' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:6144'],
-            'folder' => ['nullable', 'in:products,stores,quick-entries'],
+            'folder' => ['nullable', 'in:products,stores,quick-entries,announcements'],
             'watermark' => ['nullable', 'boolean'],
         ]);
 

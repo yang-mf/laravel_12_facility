@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Modules\System\Http\Controllers\AnnouncementController;
 use Modules\System\Http\Controllers\AuthController;
 use Modules\System\Http\Controllers\ConfigController;
 use Modules\System\Http\Controllers\RbacController;
@@ -26,6 +27,11 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(fu
     Route::get('/admins', [RbacController::class, 'admins']);
     Route::get('/config', [ConfigController::class, 'show']);
 
+    Route::get('/announcements', [AnnouncementController::class, 'adminIndex']);
+    Route::post('/announcements', [AnnouncementController::class, 'adminStore']);
+    Route::put('/announcements/{id}', [AnnouncementController::class, 'adminUpdate'])->whereNumber('id');
+    Route::delete('/announcements/{id}', [AnnouncementController::class, 'adminDestroy'])->whereNumber('id');
+
     Route::middleware('perm:rbac:manage')->group(function () {
         Route::put('/roles/{role}', [RbacController::class, 'updateRole']);
         Route::post('/admins', [RbacController::class, 'storeAdmin']);
@@ -33,4 +39,21 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(fu
         Route::patch('/admins/{admin}/reset-password', [RbacController::class, 'resetPassword']);
         Route::put('/config', [ConfigController::class, 'update']);
     });
+});
+
+// 门店端：本店公告管理（严格隔离到当前门店）
+Route::prefix('store/announcements')->middleware(['auth:sanctum', 'store.account'])->group(function () {
+    Route::get('/', [AnnouncementController::class, 'storeIndex']);
+
+    Route::middleware('store.active')->group(function () {
+        Route::post('/', [AnnouncementController::class, 'storeStore']);
+        Route::put('/{id}', [AnnouncementController::class, 'storeUpdate'])->whereNumber('id');
+        Route::delete('/{id}', [AnnouncementController::class, 'storeDestroy'])->whereNumber('id');
+    });
+});
+
+// 小程序公开只读公告接口（平台公告 + 当前门店公告）
+Route::prefix('app')->group(function () {
+    Route::get('/stores/{storeId}/notices', [AnnouncementController::class, 'publicIndex'])->whereNumber('storeId');
+    Route::get('/notices/{id}', [AnnouncementController::class, 'publicShow'])->whereNumber('id');
 });
