@@ -139,9 +139,12 @@ class UpsertProductAction
         $formattedCostPrice = null;
         if ($shouldWriteCost) {
             $rawCost = $data['cost_price'];
-            $formattedCostPrice = ($rawCost === null || trim((string) $rawCost) === '')
-                ? null
-                : number_format((float) $rawCost, 2, '.', '');
+            if ($rawCost === null || trim((string) $rawCost) === '') {
+                throw ValidationException::withMessages([
+                    'cost_price' => '请填写商品成本价（用于门店资金与毛利统计）',
+                ]);
+            }
+            $formattedCostPrice = number_format((float) $rawCost, 2, '.', '');
         }
 
         return DB::transaction(function () use (

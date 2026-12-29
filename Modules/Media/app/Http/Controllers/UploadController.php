@@ -125,8 +125,15 @@ class UploadController extends Controller
             return $url;
         }
 
-        $forwardedProto = strtolower((string) $request->header('X-Forwarded-Proto', ''));
-        $scheme = $forwardedProto === 'https' ? 'https' : $request->getScheme();
+        $forwardedProto = strtolower(trim(explode(',', (string) $request->header('X-Forwarded-Proto', ''))[0]));
+        $forwardedSsl = strtolower((string) $request->header('X-Forwarded-Ssl', ''));
+        $appUrlIsHttps = str_starts_with(strtolower((string) config('app.url', '')), 'https://');
+        $isHttps = $forwardedProto === 'https'
+            || $forwardedSsl === 'on'
+            || $request->isSecure()
+            || ($appUrlIsHttps && ! $requestIsLocal)
+            || (config('app.env') === 'production' && ! $requestIsLocal);
+        $scheme = $isHttps ? 'https' : $request->getScheme();
 
         return $scheme.'://'.$request->getHttpHost().'/storage/'.ltrim($relativePath, '/');
     }

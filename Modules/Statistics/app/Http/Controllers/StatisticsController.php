@@ -110,7 +110,7 @@ class StatisticsController extends Controller
                 COALESCE(SUM(CASE WHEN sold_price IS NOT NULL AND cost_price IS NOT NULL THEN 1 ELSE 0 END), 0) as paired_cnt,
                 COALESCE(SUM(CASE WHEN sold_price IS NOT NULL AND cost_price IS NOT NULL THEN sold_price ELSE 0 END), 0) as paired_rev,
                 COALESCE(SUM(CASE WHEN sold_price IS NOT NULL AND cost_price IS NOT NULL THEN cost_price ELSE 0 END), 0) as paired_cost,
-                COALESCE(SUM(CASE WHEN sold_at IS NOT NULL THEN GREATEST(0, DATEDIFF(sold_at, COALESCE(stocked_at, created_at))) ELSE 0 END), 0) as turnover_days_sum,
+                COALESCE(SUM(CASE WHEN sold_at IS NOT NULL THEN COALESCE(GREATEST(0, DATEDIFF(sold_at, COALESCE(stocked_at, created_at, sold_at))), 0) ELSE 0 END), 0) as turnover_days_sum,
                 COALESCE(SUM(CASE WHEN sold_at IS NOT NULL THEN 1 ELSE 0 END), 0) as turnover_cnt
             ')
             ->first();
@@ -169,8 +169,14 @@ class StatisticsController extends Controller
         $soldRevenuePairedMonth = 0.0;
         $soldCostPairedMonth = 0.0;
         $soldPairedCountTotal = (int) ($oldSoldAgg->paired_cnt ?? 0);
+        $soldPairedCountMonth = 0;
+        $soldProfitToday = 0.0;
         $soldMissingPrice = (int) ($oldSoldAgg->missing_price ?? 0);
         $soldMissingCost = (int) ($oldSoldAgg->missing_cost ?? 0);
+        $soldMissingPriceMonth = 0;
+        $soldMissingCostMonth = 0;
+        $stockedCountMonth = 0;
+        $stockedCostMonth = 0.0;
         $turnoverDaysSum = (int) ($oldSoldAgg->turnover_days_sum ?? 0);
         $turnoverCount = (int) ($oldSoldAgg->turnover_cnt ?? 0);
 
@@ -210,6 +216,12 @@ class StatisticsController extends Controller
             $isOldSoldIncludedOnlyForStock = $status === $soldStatusVal && (! $soldCarbon || $soldCarbon->lt($detailCutoff));
             if ($isOldSoldIncludedOnlyForStock) {
                 $costTmp = $row->cost_price !== null ? (float) $row->cost_price : null;
+                if ($stockedCarbon->gte($monthStart)) {
+                    $stockedCountMonth++;
+                    if ($costTmp !== null) {
+                        $stockedCostMonth += $costTmp;
+                    }
+                }
                 if ($stockedCarbon->gte($trend30Start)) {
                     $dKey = $stockedCarbon->toDateString();
                     if (isset($dailyFinance[$dKey])) {
@@ -230,9 +242,13 @@ class StatisticsController extends Controller
             $cost = $row->cost_price !== null ? (float) $row->cost_price : null;
             $soldPrice = $row->sold_price !== null ? (float) $row->sold_price : null;
 
-            $stockedRaw = $row->stocked_at ?? $row->created_at;
-            $stockedCarbon = $stockedRaw ? Carbon::parse($stockedRaw) : now();
-            $soldCarbon = $row->sold_at ? Carbon::parse($row->sold_at) : null;
+            // 本月入库投入统计
+            if ($stockedCarbon->gte($monthStart)) {
+                $stockedCountMonth++;
+                if ($cost !== null) {
+                    $stockedCostMonth += $cost;
+                }
+            }
 
             // 近 30 天入库投入统计
             if ($stockedCarbon->gte($trend30Start)) {
@@ -246,10 +262,13 @@ class StatisticsController extends Controller
             }
 
             if ($status === ProductStatus::Sold->value) {
-                if ($soldCarbon && $soldCarbon->gte($monthStart)) {
+                $isSoldThisMonth = $soldCarbon && $soldCarbon->gte($monthStart);
+                $isSoldToday = $soldCarbon && $soldCarbon->gte($todayStart);
+
+                if ($isSoldThisMonth) {
                     $soldCountMonth++;
                 }
-                if ($soldCarbon && $soldCarbon->gte($todayStart)) {
+                if ($isSoldToday) {
                     $soldCountToday++;
                 }
                 if ($soldCarbon) {
@@ -259,27 +278,37 @@ class StatisticsController extends Controller
 
                 if ($soldPrice !== null) {
                     $soldRevenueTotal += $soldPrice;
-                    if ($soldCarbon && $soldCarbon->gte($monthStart)) {
+                    if ($isSoldThisMonth) {
                         $soldRevenueMonth += $soldPrice;
                     }
-                    if ($soldCarbon && $soldCarbon->gte($todayStart)) {
+                    if ($isSoldToday) {
                         $soldRevenueToday += $soldPrice;
                     }
                 } else {
                     $soldMissingPrice++;
+                    if ($isSoldThisMonth) {
+                        $soldMissingPriceMonth++;
+                    }
                 }
 
                 if ($cost === null) {
                     $soldMissingCost++;
+                    if ($isSoldThisMonth) {
+                        $soldMissingCostMonth++;
+                    }
                 }
 
                 if ($soldPrice !== null && $cost !== null) {
                     $soldPairedCountTotal++;
                     $soldRevenuePairedTotal += $soldPrice;
                     $soldCostPairedTotal += $cost;
-                    if ($soldCarbon && $soldCarbon->gte($monthStart)) {
+                    if ($isSoldThisMonth) {
+                        $soldPairedCountMonth++;
                         $soldRevenuePairedMonth += $soldPrice;
                         $soldCostPairedMonth += $cost;
+                    }
+                    if ($isSoldToday) {
+                        $soldProfitToday += ($soldPrice - $cost);
                     }
                 }
 
@@ -462,6 +491,11 @@ class StatisticsController extends Controller
                 'inventory_cost_missing_count' => $inventoryCostMissing,
                 'on_sale_cost_total' => number_format($onSaleCostTotal, 2, '.', ''),
                 'on_sale_expected_profit' => number_format($onSaleExpectedProfit, 2, '.', ''),
+                'on_sale_expected_margin' => $onSalePeerWithCost > 0
+                    ? round(($onSaleExpectedProfit / $onSalePeerWithCost) * 100, 1)
+                    : null,
+                'stocked_count_month' => $stockedCountMonth,
+                'stocked_cost_month' => number_format($stockedCostMonth, 2, '.', ''),
                 'sold_revenue_total' => number_format($soldRevenueTotal, 2, '.', ''),
                 'sold_revenue_month' => number_format($soldRevenueMonth, 2, '.', ''),
                 'sold_revenue_today' => number_format($soldRevenueToday, 2, '.', ''),
@@ -469,6 +503,7 @@ class StatisticsController extends Controller
                 'sold_cost_paired_month' => number_format($soldCostPairedMonth, 2, '.', ''),
                 'sold_profit_total' => number_format($soldProfitTotal, 2, '.', ''),
                 'sold_profit_month' => number_format($soldProfitMonth, 2, '.', ''),
+                'sold_profit_today' => number_format($soldProfitToday, 2, '.', ''),
                 'sold_profit_margin_total' => $soldRevenuePairedTotal > 0
                     ? round(($soldProfitTotal / $soldRevenuePairedTotal) * 100, 1)
                     : null,
@@ -476,8 +511,11 @@ class StatisticsController extends Controller
                     ? round(($soldProfitMonth / $soldRevenuePairedMonth) * 100, 1)
                     : null,
                 'sold_paired_count_total' => $soldPairedCountTotal,
+                'sold_paired_count_month' => $soldPairedCountMonth,
                 'sold_missing_price_count' => $soldMissingPrice,
                 'sold_missing_cost_count' => $soldMissingCost,
+                'sold_missing_price_month' => $soldMissingPriceMonth,
+                'sold_missing_cost_month' => $soldMissingCostMonth,
                 'avg_turnover_days' => $turnoverCount > 0 ? round($turnoverDaysSum / $turnoverCount, 1) : 0,
                 'aging_buckets' => $agingList,
                 'category_finance' => $categoryFinance,

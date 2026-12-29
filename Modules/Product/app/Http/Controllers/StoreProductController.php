@@ -115,15 +115,15 @@ class StoreProductController extends Controller
 
     public function store(Request $request, UpsertProductAction $action): JsonResponse
     {
-        $data = $this->validatePayload($request);
         /** @var Admin $operator */
         $operator = $request->user();
+        $canCost = $this->operatorHasPermission($operator, 'product:cost');
+        $data = $this->validatePayload($request, false, $canCost);
 
         if (! empty($data['submit_audit']) && ! $this->operatorHasPermission($operator, 'product:submit')) {
             return $this->fail('当前角色缺少提交审核权限（product:submit），请保存草稿', 403);
         }
 
-        $canCost = $this->operatorHasPermission($operator, 'product:cost');
         $product = $action->execute($data, $operator, null, $canCost);
 
         $msg = match ($product->status) {
@@ -138,15 +138,15 @@ class StoreProductController extends Controller
     public function update(Request $request, int $id, UpsertProductAction $action): JsonResponse
     {
         $product = Product::query()->where('store_id', StoreContext::id())->findOrFail($id);
-        $data = $this->validatePayload($request, true);
         /** @var Admin $operator */
         $operator = $request->user();
+        $canCost = $this->operatorHasPermission($operator, 'product:cost');
+        $data = $this->validatePayload($request, true, $canCost);
 
         if (! empty($data['submit_audit']) && ! $this->operatorHasPermission($operator, 'product:submit')) {
             return $this->fail('当前角色缺少提交审核权限（product:submit），请保存草稿', 403);
         }
 
-        $canCost = $this->operatorHasPermission($operator, 'product:cost');
         $updated = $action->execute($data, $operator, $product, $canCost);
 
         $msg = $updated->status === ProductStatus::PendingAudit
@@ -348,7 +348,7 @@ class StoreProductController extends Controller
         return $operator->can($permission);
     }
 
-    private function validatePayload(Request $request, bool $isUpdate = false): array
+    private function validatePayload(Request $request, bool $isUpdate = false, bool $requireCost = false): array
     {
         foreach (['cost_price', 'stocked_at'] as $nullableField) {
             if ($request->has($nullableField)) {
@@ -370,7 +370,9 @@ class StoreProductController extends Controller
             'device_type' => ['nullable', 'in:1,2'],
             'condition_grade_id' => ['nullable', 'integer', 'exists:condition_grades,id'],
             'price_peer' => ['required', 'numeric', 'min:0.01', 'max:99999999.99', 'decimal:0,2'],
-            'cost_price' => ['nullable', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
+            'cost_price' => $requireCost
+                ? ['required', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2']
+                : ['nullable', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
             'stocked_at' => ['nullable', 'date'],
             'images' => ['required', 'array', 'min:1', 'max:9'],
             'images.*' => ['string', 'max:500'],
@@ -379,6 +381,14 @@ class StoreProductController extends Controller
             'remark' => ['nullable', 'string', 'max:500'],
             'publish_source' => ['nullable', 'in:1,2'],
             'submit_audit' => ['nullable', 'boolean'],
+        ], [
+            'cost_price.required' => '请填写商品成本价',
+            'cost_price.numeric' => '成本价必须为有效数字',
+            'cost_price.min' => '成本价不能小于 0',
+            'cost_price.max' => '成本价超出允许范围',
+            'cost_price.decimal' => '成本价最多保留两位小数',
+            'price_peer.required' => '请填写同行价',
+            'price_peer.decimal' => '同行价最多保留两位小数',
         ]);
     }
 }
