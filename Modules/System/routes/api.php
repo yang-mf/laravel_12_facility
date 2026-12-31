@@ -30,6 +30,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(fu
     Route::get('/announcements', [AnnouncementController::class, 'adminIndex']);
 
     Route::middleware('perm:rbac:manage')->group(function () {
+        Route::post('/roles', [RbacController::class, 'storeRole']);
         Route::put('/roles/{role}', [RbacController::class, 'updateRole']);
         Route::post('/admins', [RbacController::class, 'storeAdmin']);
         Route::put('/admins/{admin}', [RbacController::class, 'updateAdmin']);

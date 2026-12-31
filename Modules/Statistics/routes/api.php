@@ -9,6 +9,6 @@ Route::prefix('admin/statistics')->middleware(['auth:sanctum', 'platform.admin',
     Route::get('/overview', [StatisticsController::class, 'platformOverview']);
 });
 
-Route::prefix('store/statistics')->middleware(['auth:sanctum', 'store.account'])->group(function () {
+Route::prefix('store/statistics')->middleware(['auth:sanctum', 'store.account', 'perm:stats:store'])->group(function () {
     Route::get('/overview', [StatisticsController::class, 'storeOverview']);
 });

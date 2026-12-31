@@ -53,6 +53,54 @@ class RbacController extends Controller
         return $this->ok($roles);
     }
 
+    public function storeRole(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:64'],
+            'code' => ['required', 'string', 'min:2', 'max:50', 'regex:/^[a-z][a-z0-9_]*$/', Rule::unique('roles', 'name')->where('guard_name', 'sanctum')],
+            'scope' => ['required', 'in:platform,store'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'permissions' => ['required', 'array'],
+            'permissions.*' => ['string', 'exists:permissions,name'],
+        ], [
+            'name.required' => '请输入角色显示名称',
+            'code.required' => '请输入角色编码',
+            'code.regex' => '角色编码须以小写字母开头，仅含小写字母、数字和下划线',
+            'code.unique' => '该角色编码已存在，请更换',
+            'scope.required' => '请选择角色域',
+        ]);
+
+        $allowedGroup = $data['scope'] === 'platform' ? '总后台' : '门店端';
+        $validNames = Permission::query()
+            ->where('guard_name', 'sanctum')
+            ->where('group_name', $allowedGroup)
+            ->pluck('name')
+            ->all();
+        $invalidPerms = array_values(array_diff($data['permissions'], $validNames));
+        if ($invalidPerms !== []) {
+            return $this->fail('不允许跨端分配权限：'.implode('、', $invalidPerms), 422);
+        }
+
+        $role = Role::query()->create([
+            'name' => trim($data['code']),
+            'guard_name' => 'sanctum',
+            'display_name' => trim($data['name']),
+            'scope' => $data['scope'],
+            'description' => $data['description'] ?? '',
+        ]);
+        $role->syncPermissions($data['permissions']);
+
+        return $this->ok([
+            'id' => $role->id,
+            'name' => $role->display_name ?? $role->name,
+            'code' => $role->name,
+            'scope' => $role->scope,
+            'store_id' => $role->store_id,
+            'description' => $role->description,
+            'permissions' => $role->permissions()->pluck('name')->values()->all(),
+        ], '角色模板创建成功');
+    }
+
     public function updateRole(Request $request, Role $role): JsonResponse
     {
         $data = $request->validate([

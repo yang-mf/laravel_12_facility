@@ -65,9 +65,19 @@ class DatabaseSeeder extends Seeder
                 'perms' => ['product:create', 'product:submit', 'product:price', 'product:sold', 'product:cost', 'store:staff', 'stats:store', 'stats:finance', 'announcement:manage'],
             ],
             [
+                'name' => 'store_manager', 'display' => '门店主管', 'scope' => 'store',
+                'desc' => '负责商品录入/改价/下架/已售、成本录入、公告与基础统计（默认不含利润看板与员工管理）',
+                'perms' => ['product:create', 'product:submit', 'product:price', 'product:sold', 'product:cost', 'stats:store', 'announcement:manage'],
+            ],
+            [
                 'name' => 'store_clerk', 'display' => '门店录货员', 'scope' => 'store',
-                'desc' => '扫码拍照录草稿及提交审核',
-                'perms' => ['product:create', 'product:submit'],
+                'desc' => '扫码录入/修改商品、录入成本价、提交审核、标记已售与查看基础库存统计',
+                'perms' => ['product:create', 'product:submit', 'product:sold', 'product:cost', 'stats:store'],
+            ],
+            [
+                'name' => 'store_sales', 'display' => '门店销售员', 'scope' => 'store',
+                'desc' => '查看基础库存与滞销提醒、标记商品已售（不可见成本与利润）',
+                'perms' => ['product:sold', 'stats:store'],
             ],
         ];
 
