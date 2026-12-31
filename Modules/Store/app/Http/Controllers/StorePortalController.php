@@ -133,6 +133,9 @@ class StorePortalController extends Controller
         if ($admin->is_store_owner && isset($data['status']) && (int) $data['status'] === 0) {
             return $this->fail('不能禁用店长主账号', 422);
         }
+        if ($admin->is_store_owner && isset($data['role_id']) && (int) $data['role_id'] !== (int) $admin->role_id) {
+            return $this->fail('不能修改店长主账号的角色', 422);
+        }
 
         if (isset($data['role_id'])) {
             $role = Role::query()->findOrFail($data['role_id']);

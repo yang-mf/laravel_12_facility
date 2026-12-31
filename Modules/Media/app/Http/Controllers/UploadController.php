@@ -13,10 +13,13 @@ use Illuminate\Support\Str;
 use Intervention\Image\ImageManager;
 use Modules\Store\Models\Store;
 use Modules\System\Models\Admin;
+use Symfony\Component\HttpFoundation\Response;
 
 class UploadController extends Controller
 {
     use ApiResponse;
+
+    private const SAFE_PATH_PATTERN = '#^(products|stores|quick-entries|announcements)/\d{4}/\d{2}/[a-zA-Z0-9._-]+$#';
 
     public function upload(Request $request): JsonResponse
     {
@@ -87,6 +90,42 @@ class UploadController extends Controller
         ], '上传成功');
     }
 
+    /**
+     * 公开只读图片输出兜底（仅允许访问白名单目录内的安全文件名）
+     */
+    public function serve(string $path): Response
+    {
+        $cleanPath = ltrim(rawurldecode($path), '/');
+        if (
+            $cleanPath === ''
+            || str_contains($cleanPath, '..')
+            || str_contains($cleanPath, '\\')
+            || ! preg_match(self::SAFE_PATH_PATTERN, $cleanPath)
+        ) {
+            abort(404);
+        }
+
+        $disk = Storage::disk('public');
+        if (! $disk->exists($cleanPath)) {
+            abort(404);
+        }
+
+        $fullPath = $disk->path($cleanPath);
+        $ext = strtolower(pathinfo($cleanPath, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            default => 'image/jpeg',
+        };
+
+        return response()->file($fullPath, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'public, max-age=31536000, immutable',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function destroy(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -94,11 +133,13 @@ class UploadController extends Controller
         ]);
 
         $path = $data['path'];
-        if (str_contains($path, '/storage/')) {
+        if (str_contains($path, '/api/media/file/')) {
+            $path = (string) Str::after($path, '/api/media/file/');
+        } elseif (str_contains($path, '/storage/')) {
             $path = (string) Str::after($path, '/storage/');
         }
-        $path = ltrim($path, '/');
-        if ($path === '' || str_contains($path, '..') || ! preg_match('#^(products|stores|quick-entries|announcements)/\d{4}/\d{2}/[a-zA-Z0-9._-]+$#', $path)) {
+        $path = ltrim((string) strtok($path, '?#'), '/');
+        if ($path === '' || str_contains($path, '..') || ! preg_match(self::SAFE_PATH_PATTERN, $path)) {
             return $this->fail('非法文件路径', 422);
         }
 
@@ -111,28 +152,33 @@ class UploadController extends Controller
 
     /**
      * 确保存储 URL 为可直接访问的完整地址：
-     * - 若已配置非 localhost 的 APP_URL / OSS 域名，直接使用 Storage::url()
-     * - 否则回退到当前请求的协议与域名（兼容反代 X-Forwarded-Proto），避免返回 localhost
+     * - 兼容反代 X-Forwarded-Proto 与生产环境强制 HTTPS，避免混合内容拦截
+     * - 兼容 APP_URL 误配为 localhost / http:// 时自动修正为当前真实域名与 https://
      */
     private function resolvePublicUrl(Request $request, string $relativePath): string
     {
-        $url = (string) Storage::disk('public')->url($relativePath);
-        $isAbsolute = str_starts_with($url, 'http://') || str_starts_with($url, 'https://');
-        $pointsToLocal = str_contains($url, '://localhost') || str_contains($url, '://127.0.0.1');
-        $requestIsLocal = in_array($request->getHost(), ['localhost', '127.0.0.1'], true);
-
-        if ($isAbsolute && (! $pointsToLocal || $requestIsLocal)) {
-            return $url;
-        }
-
         $forwardedProto = strtolower(trim(explode(',', (string) $request->header('X-Forwarded-Proto', ''))[0]));
         $forwardedSsl = strtolower((string) $request->header('X-Forwarded-Ssl', ''));
         $appUrlIsHttps = str_starts_with(strtolower((string) config('app.url', '')), 'https://');
+        $requestIsLocal = in_array($request->getHost(), ['localhost', '127.0.0.1'], true);
         $isHttps = $forwardedProto === 'https'
             || $forwardedSsl === 'on'
             || $request->isSecure()
             || ($appUrlIsHttps && ! $requestIsLocal)
             || (config('app.env') === 'production' && ! $requestIsLocal);
+
+        $url = (string) Storage::disk('public')->url($relativePath);
+        $isAbsolute = str_starts_with($url, 'http://') || str_starts_with($url, 'https://');
+        $pointsToLocal = str_contains($url, '://localhost') || str_contains($url, '://127.0.0.1');
+
+        if ($isAbsolute && (! $pointsToLocal || $requestIsLocal)) {
+            if ($isHttps && str_starts_with($url, 'http://') && ! $pointsToLocal) {
+                return 'https://'.substr($url, 7);
+            }
+
+            return $url;
+        }
+
         $scheme = $isHttps ? 'https' : $request->getScheme();
 
         return $scheme.'://'.$request->getHttpHost().'/storage/'.ltrim($relativePath, '/');

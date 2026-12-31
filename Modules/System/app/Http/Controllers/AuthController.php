@@ -117,8 +117,11 @@ class AuthController extends Controller
         }
 
         $admin->update(['password' => $data['new_password']]);
-        // 撤销除当前 Token 外的旧会话（可选）
-        $admin->tokens()->where('id', '!=', $admin->currentAccessToken()?->id)->delete();
+        // 撤销除当前 Token 外的旧会话
+        $currentTokenId = $admin->currentAccessToken()?->id;
+        if ($currentTokenId !== null) {
+            $admin->tokens()->where('id', '!=', $currentTokenId)->delete();
+        }
 
         return $this->ok(null, '密码修改成功');
     }
