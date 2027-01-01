@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\System\Http\Controllers;
 
 use App\Support\ApiResponse;
+use App\Support\FriendlyError;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -78,7 +79,9 @@ class RbacController extends Controller
             ->all();
         $invalidPerms = array_values(array_diff($data['permissions'], $validNames));
         if ($invalidPerms !== []) {
-            return $this->fail('不允许跨端分配权限：'.implode('、', $invalidPerms), 422);
+            $labels = array_map(fn (string $p) => FriendlyError::permissionLabel($p), $invalidPerms);
+
+            return $this->fail('不能把总后台和门店端的权限混在一起，请取消勾选：'.implode('、', array_unique($labels)), 422);
         }
 
         $role = Role::query()->create([
@@ -118,11 +121,13 @@ class RbacController extends Controller
             ->all();
         $invalidPerms = array_values(array_diff($data['permissions'], $validNames));
         if ($invalidPerms !== []) {
-            return $this->fail('不允许跨端分配权限：'.implode('、', $invalidPerms), 422);
+            $labels = array_map(fn (string $p) => FriendlyError::permissionLabel($p), $invalidPerms);
+
+            return $this->fail('不能把总后台和门店端的权限混在一起，请取消勾选：'.implode('、', array_unique($labels)), 422);
         }
 
         if ($role->name === 'super_admin' && ! in_array('rbac:manage', $data['permissions'], true)) {
-            return $this->fail('超级管理员必须保留权限管理（rbac:manage）权限', 422);
+            return $this->fail('超级管理员必须保留「管理角色和权限」，不能取消勾选', 422);
         }
 
         if (isset($data['name'])) {
@@ -168,6 +173,16 @@ class RbacController extends Controller
             'real_name' => ['required', 'string', 'max:50'],
             'phone' => ['nullable', 'string', 'max:30'],
             'role_id' => ['required', 'integer', Rule::exists('roles', 'id')->where('scope', 'platform')],
+        ], [
+            'username.required' => '请填写管理员登录账号',
+            'username.min' => '登录账号至少需要 3 位字符',
+            'username.regex' => '登录账号只能包含字母、数字、下划线或点号',
+            'username.unique' => '这个登录账号已经被使用了，请换一个账号名',
+            'password.required' => '请设置初始登录密码',
+            'password.min' => '初始密码至少需要 6 位',
+            'real_name.required' => '请填写管理员姓名',
+            'role_id.required' => '请选择管理员角色',
+            'role_id.exists' => '选择的角色不存在或不是总后台角色，请重新选择',
         ]);
 
         $role = Role::query()->findOrFail($data['role_id']);
@@ -201,22 +216,22 @@ class RbacController extends Controller
 
         if ($admin->username === 'admin') {
             if (isset($data['status']) && (int) $data['status'] === 0) {
-                return $this->fail('默认超级管理员账号不可禁用', 422);
+                return $this->fail('系统默认的超级管理员账号受保护，不能禁用', 422);
             }
             if (isset($data['role_id']) && (int) $data['role_id'] !== (int) $admin->role_id) {
-                return $this->fail('默认超级管理员账号不可变更角色', 422);
+                return $this->fail('系统默认的超级管理员账号受保护，不能更换角色', 422);
             }
         }
 
         if (isset($data['status']) && (int) $data['status'] === 0 && (int) $request->user()?->id === (int) $admin->id) {
-            return $this->fail('不可禁用当前正在登录的账号', 422);
+            return $this->fail('不能禁用您自己正在使用的账号，如需停用请让其他管理员操作', 422);
         }
 
         if (isset($data['role_id'])) {
             $role = Role::query()->findOrFail($data['role_id']);
             $expectedScope = $admin->isPlatformAdmin() ? 'platform' : 'store';
             if ($role->scope !== $expectedScope) {
-                return $this->fail('角色域与账号类型不匹配', 422);
+                return $this->fail('不能把总后台角色分给门店账号（或反过来），请选择对应的角色', 422);
             }
             $admin->syncRoles([$role->name]);
         }
@@ -234,6 +249,10 @@ class RbacController extends Controller
     {
         $data = $request->validate([
             'new_password' => ['required', 'string', 'min:6', 'max:64'],
+        ], [
+            'new_password.required' => '请填写新的登录密码',
+            'new_password.min' => '新密码太短了，至少需要 6 位',
+            'new_password.max' => '新密码太长了，请控制在 64 位以内',
         ]);
 
         $admin->update(['password' => $data['new_password']]);

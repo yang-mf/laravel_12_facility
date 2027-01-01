@@ -43,6 +43,10 @@ class StorePortalController extends Controller
             'business_hours' => ['nullable', 'string', 'max:100'],
             'watermark_enabled' => ['nullable', 'boolean'],
             'watermark_text' => ['nullable', 'string', 'max:50'],
+        ], [
+            'contact_phone.required' => '请填写联系电话，方便客户联系门店',
+            'latitude.numeric' => '地图纬度请填写有效数字',
+            'longitude.numeric' => '地图经度请填写有效数字',
         ]);
 
         // 防止 ConvertEmptyStringsToNull 将 NOT NULL DEFAULT '' 列写成 null
@@ -96,6 +100,16 @@ class StorePortalController extends Controller
             'real_name' => ['required', 'string', 'max:50'],
             'phone' => ['nullable', 'string', 'max:30'],
             'role_id' => ['required', 'integer', Rule::exists('roles', 'id')->where('scope', 'store')],
+        ], [
+            'username.required' => '请填写员工登录账号',
+            'username.min' => '登录账号至少需要 3 位字符',
+            'username.regex' => '登录账号只能包含字母、数字、下划线或点号',
+            'username.unique' => '这个登录账号已经被使用了，请换一个账号名',
+            'password.required' => '请设置初始登录密码',
+            'password.min' => '初始密码至少需要 6 位',
+            'real_name.required' => '请填写员工姓名',
+            'role_id.required' => '请选择员工角色',
+            'role_id.exists' => '选择的员工角色不存在，请刷新页面重新选择',
         ]);
 
         $role = Role::query()->findOrFail($data['role_id']);
@@ -126,15 +140,17 @@ class StorePortalController extends Controller
             'phone' => ['nullable', 'string', 'max:30'],
             'role_id' => ['sometimes', 'integer', Rule::exists('roles', 'id')->where('scope', 'store')],
             'status' => ['sometimes', 'in:0,1'],
+        ], [
+            'role_id.exists' => '选择的员工角色不存在，请刷新页面重新选择',
         ]);
 
         unset($data['username']);
 
         if ($admin->is_store_owner && isset($data['status']) && (int) $data['status'] === 0) {
-            return $this->fail('不能禁用店长主账号', 422);
+            return $this->fail('店长主账号受保护，不能禁用；如需调整请联系平台管理员', 422);
         }
         if ($admin->is_store_owner && isset($data['role_id']) && (int) $data['role_id'] !== (int) $admin->role_id) {
-            return $this->fail('不能修改店长主账号的角色', 422);
+            return $this->fail('店长主账号受保护，不能修改角色；如需调整请联系平台管理员', 422);
         }
 
         if (isset($data['role_id'])) {
@@ -159,6 +175,10 @@ class StorePortalController extends Controller
 
         $data = $request->validate([
             'new_password' => ['required', 'string', 'min:6', 'max:64'],
+        ], [
+            'new_password.required' => '请填写新的登录密码',
+            'new_password.min' => '新密码太短了，至少需要 6 位',
+            'new_password.max' => '新密码太长了，请控制在 64 位以内',
         ]);
 
         $admin->update(['password' => $data['new_password']]);

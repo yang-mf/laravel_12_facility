@@ -22,7 +22,7 @@ class EnsureStoreAccount
         if (! $user instanceof Admin || $user->store_id === null || (int) $user->status !== 1) {
             return response()->json([
                 'code' => 403,
-                'message' => '请使用有效的门店账号登录',
+                'message' => '请先退出，并使用启用中的门店账号登录后再操作',
                 'data' => null,
             ], 403);
         }

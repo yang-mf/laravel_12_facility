@@ -67,7 +67,7 @@ class AdminProductAuditController extends Controller
     {
         $product = Product::query()->withoutGlobalScopes()->findOrFail($id);
         if ($product->status !== ProductStatus::PendingAudit) {
-            return $this->fail('仅「待审核」状态的商品可执行审核通过', 422);
+            return $this->fail('只有「待审核」的商品才能点通过，请刷新列表查看最新状态', 422);
         }
         /** @var Admin $auditor */
         $auditor = $request->user();
@@ -103,6 +103,10 @@ class AdminProductAuditController extends Controller
         $data = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:200'],
             'ids.*' => ['integer'],
+        ], [
+            'ids.required' => '请先勾选要审核通过的商品',
+            'ids.min' => '请至少勾选 1 件商品后再批量通过',
+            'ids.max' => '一次最多批量通过 200 件商品，请分批操作',
         ]);
 
         /** @var Admin $auditor */
@@ -149,11 +153,15 @@ class AdminProductAuditController extends Controller
     {
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:2', 'max:255'],
+        ], [
+            'reason.required' => '请填写驳回原因，方便门店知道哪里需要修改',
+            'reason.min' => '驳回原因至少写 2 个字，说明清楚问题所在',
+            'reason.max' => '驳回原因太长了，请控制在 255 字以内',
         ]);
 
         $product = Product::query()->withoutGlobalScopes()->findOrFail($id);
         if ($product->status !== ProductStatus::PendingAudit) {
-            return $this->fail('仅「待审核」状态的商品可执行驳回操作', 422);
+            return $this->fail('只有「待审核」的商品才能驳回，请刷新列表查看最新状态', 422);
         }
         /** @var Admin $auditor */
         $auditor = $request->user();
@@ -184,11 +192,15 @@ class AdminProductAuditController extends Controller
     {
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:2', 'max:255'],
+        ], [
+            'reason.required' => '请填写强制下架的原因，方便门店整改',
+            'reason.min' => '下架原因至少写 2 个字，说明清楚问题所在',
+            'reason.max' => '下架原因太长了，请控制在 255 字以内',
         ]);
 
         $product = Product::query()->withoutGlobalScopes()->findOrFail($id);
         if ($product->status === ProductStatus::Sold) {
-            return $this->fail('已售商品不可强制下架', 422);
+            return $this->fail('这件商品已经卖掉了，不能再强制下架', 422);
         }
         /** @var Admin $auditor */
         $auditor = $request->user();

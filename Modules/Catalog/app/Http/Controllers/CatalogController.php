@@ -160,6 +160,9 @@ class CatalogController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'icon' => ['nullable', 'string', 'max:255'],
             'sort' => ['nullable', 'integer', 'min:0'],
+        ], [
+            'name.required' => '请先填写分类名称',
+            'name.max' => '分类名称太长了，请控制在 100 字以内',
         ]);
 
         $parentId = (int) $data['parent_id'];
@@ -169,7 +172,7 @@ class CatalogController extends Controller
         } else {
             $parent = Category::query()->findOrFail($parentId);
             if ($parent->level >= 3) {
-                return $this->fail('最多支持三级分类（品类 → 品牌 → 型号）', 422);
+                return $this->fail('分类最多支持三级（品类 → 品牌 → 型号），不能再往下新建子分类', 422);
             }
             $level = $parent->level + 1;
             $parentPath = $parent->path;
@@ -214,7 +217,7 @@ class CatalogController extends Controller
     {
         $hasChildren = Category::query()->where('parent_id', $category->id)->exists();
         if ($hasChildren) {
-            return $this->fail('请先删除该分类下的子分类', 422);
+            return $this->fail('这个分类下面还有子分类，请先删掉里面的子分类再删除它', 422);
         }
 
         $category->delete();
@@ -238,11 +241,17 @@ class CatalogController extends Controller
             'sort' => ['nullable', 'integer', 'min:0'],
             'options' => ['nullable', 'array'],
             'options.*' => ['string', 'max:64'],
+        ], [
+            'category_id.required' => '请先选择要绑定的一级分类',
+            'name.required' => '请填写属性名称（如内存、颜色）',
+            'code.required' => '请填写属性英文标识（如 storage）',
+            'code.regex' => '属性标识只能用小写字母、数字和下划线',
+            'input_type.required' => '请选择属性填写方式（下拉选择 / 文字 / 数字）',
         ]);
 
         $cat = Category::query()->findOrFail($data['category_id']);
         if ($cat->level !== 1) {
-            return $this->fail('动态属性模板仅能绑定在一级分类上', 422);
+            return $this->fail('属性只能加在一级分类（如手机、平板）下面，请先切到一级分类再添加', 422);
         }
 
         $attr = CategoryAttribute::query()->create([
@@ -290,6 +299,8 @@ class CatalogController extends Controller
     {
         $data = $request->validate([
             'label' => ['required', 'string', 'max:64'],
+        ], [
+            'label.required' => '请先填写选项名称再添加',
         ]);
 
         $label = trim($data['label']);
@@ -311,7 +322,7 @@ class CatalogController extends Controller
     public function deleteOption(CategoryAttribute $attribute, CategoryAttributeOption $option): JsonResponse
     {
         if ($option->attribute_id !== $attribute->id) {
-            return $this->fail('选项不属于该属性', 422);
+            return $this->fail('这个选项不属于当前属性，请刷新页面后重新操作', 422);
         }
 
         $label = $option->label;
@@ -326,6 +337,8 @@ class CatalogController extends Controller
             'name' => ['required', 'string', 'max:32'],
             'badge_color' => ['nullable', 'string', 'max:16'],
             'sort' => ['nullable', 'integer', 'min:0'],
+        ], [
+            'name.required' => '请填写成色名称（如 99新）',
         ]);
 
         $item = ConditionGrade::query()->create([
@@ -367,6 +380,9 @@ class CatalogController extends Controller
             'accent_bg' => ['nullable', 'string', 'max:16'],
             'filter_payload' => ['required', 'array'],
             'sort' => ['nullable', 'integer', 'min:0'],
+        ], [
+            'title.required' => '请填写入口标题',
+            'filter_payload.required' => '请先设置点击后要筛选的条件',
         ]);
 
         $entry = HomeQuickEntry::query()->create([

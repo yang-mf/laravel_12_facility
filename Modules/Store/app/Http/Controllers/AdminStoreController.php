@@ -74,6 +74,19 @@ class AdminStoreController extends Controller
             'owner_username' => ['required', 'string', 'min:3', 'max:64', 'regex:/^[a-zA-Z0-9_.-]+$/', Rule::unique('admins', 'username')],
             'owner_password' => ['required', 'string', 'min:6', 'max:64'],
             'owner_real_name' => ['nullable', 'string', 'max:50'],
+        ], [
+            'code.required' => '请填写门店编码',
+            'code.unique' => '这个门店编码已经被使用了，请换一个',
+            'name.required' => '请填写门店名称',
+            'contact_phone.required' => '请填写门店联系电话',
+            'owner_username.required' => '请填写店长登录账号',
+            'owner_username.min' => '店长账号至少需要 3 位字符',
+            'owner_username.regex' => '店长账号只能包含字母、数字、下划线或点号',
+            'owner_username.unique' => '这个店长账号已经被占用了，请换一个账号名',
+            'owner_password.required' => '请设置店长初始密码',
+            'owner_password.min' => '店长初始密码至少需要 6 位',
+            'valid_days.min' => '有效天数至少填 1 天',
+            'expires_at.date' => '到期日期格式不对，请重新点击选择',
         ]);
 
         $result = $action->execute($data);
@@ -102,6 +115,9 @@ class AdminStoreController extends Controller
             'watermark_enabled' => ['nullable', 'boolean'],
             'watermark_text' => ['nullable', 'string', 'max:50'],
             'skip_audit' => ['nullable', 'boolean'],
+        ], [
+            'name.required' => '请填写门店名称',
+            'contact_phone.required' => '请填写门店联系电话',
         ]);
 
         // 严禁修改门店编码
@@ -146,6 +162,12 @@ class AdminStoreController extends Controller
             'mode' => ['required', 'in:extend_days,set_date,permanent,expire_now'],
             'days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'expires_at' => ['required_if:mode,set_date', 'nullable', 'date'],
+        ], [
+            'mode.required' => '请选择要调整的方式',
+            'days.min' => '延期天数至少填 1 天',
+            'days.max' => '单次延期不能超过 3650 天',
+            'expires_at.required_if' => '请先选择要设置的具体到期日期',
+            'expires_at.date' => '到期日期格式不对，请重新点击选择',
         ]);
 
         $newExpiresAt = match ($data['mode']) {

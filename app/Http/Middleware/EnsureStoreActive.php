@@ -20,14 +20,18 @@ class EnsureStoreActive
         $user = $request->user();
 
         if (! $user instanceof Admin || $user->store_id === null) {
-            return response()->json(['code' => 403, 'message' => '门店上下文缺失', 'data' => null], 403);
+            return response()->json([
+                'code' => 403,
+                'message' => '没有识别到您的所属门店，请退出后重新用门店账号登录',
+                'data' => null,
+            ], 403);
         }
 
         $store = Store::query()->find($user->store_id);
         if (! $store || (int) $store->status !== 1) {
             return response()->json([
                 'code' => 403,
-                'message' => '该门店已被停用，请联系总后台处理',
+                'message' => '本店目前已被停用，暂时无法操作，请联系平台管理员处理',
                 'data' => null,
             ], 403);
         }
@@ -35,7 +39,7 @@ class EnsureStoreActive
         if ($store->isExpired()) {
             return response()->json([
                 'code' => 403,
-                'message' => '门店有效期已到期，暂停商品操作，请联系总后台延期续费',
+                'message' => '本店的服务有效期已到期，暂时无法发布或修改商品，请联系平台管理员续费延期',
                 'data' => ['is_expired' => true, 'expires_at' => $store->expires_at?->toISOString()],
             ], 403);
         }

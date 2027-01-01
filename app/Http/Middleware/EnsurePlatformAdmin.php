@@ -21,7 +21,7 @@ class EnsurePlatformAdmin
         if (! $user instanceof Admin || $user->store_id !== null || (int) $user->status !== 1) {
             return response()->json([
                 'code' => 403,
-                'message' => '仅总后台管理员可执行此操作',
+                'message' => '这个功能只有总后台管理员才能操作，请切换总后台账号登录',
                 'data' => null,
             ], 403);
         }

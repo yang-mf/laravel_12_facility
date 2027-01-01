@@ -26,6 +26,9 @@ class AuthController extends Controller
             'username' => ['required', 'string', 'max:64'],
             'password' => ['required', 'string', 'max:128'],
             'scope' => ['nullable', 'in:platform,store,any'],
+        ], [
+            'username.required' => '请先输入登录账号',
+            'password.required' => '请输入登录密码',
         ]);
 
         $admin = Admin::query()
@@ -34,24 +37,24 @@ class AuthController extends Controller
             ->first();
 
         if (! $admin || ! Hash::check($data['password'], $admin->password)) {
-            return $this->fail('账号或密码错误', 401);
+            return $this->fail('账号或密码不对，请检查大小写后再输入一次', 401);
         }
 
         if ((int) $admin->status !== 1) {
-            return $this->fail('该账号已被禁用，请联系管理员', 403);
+            return $this->fail('这个账号已被停用，请联系店长或平台管理员重新开启', 403);
         }
 
         $scope = $data['scope'] ?? 'any';
         if ($scope === 'platform' && ! $admin->isPlatformAdmin()) {
-            return $this->fail('请使用总后台管理员账号登录', 403);
+            return $this->fail('这里只能用总后台管理员账号登录，请换用正确账号', 403);
         }
         if ($scope === 'store' && $admin->isPlatformAdmin()) {
-            return $this->fail('请使用门店账号登录', 403);
+            return $this->fail('这里只能用门店账号登录，总后台账号请前往 PC 后台登录', 403);
         }
 
         $store = $admin->store_id ? Store::query()->find($admin->store_id) : null;
         if ($admin->store_id && (! $store || (int) $store->status !== 1)) {
-            return $this->fail('所属门店已被停用，请联系总后台处理', 403);
+            return $this->fail('您的所属门店已被停用，暂时无法登录，请联系平台管理员处理', 403);
         }
 
         $admin->forceFill(['last_login_at' => now()])->save();
@@ -87,6 +90,9 @@ class AuthController extends Controller
         $data = $request->validate([
             'real_name' => ['required', 'string', 'max:50'],
             'phone' => ['nullable', 'string', 'max:30'],
+        ], [
+            'real_name.required' => '请先填写真实姓名',
+            'real_name.max' => '姓名太长了，请控制在 50 字以内',
         ]);
 
         /** @var Admin $admin */
@@ -107,13 +113,18 @@ class AuthController extends Controller
         $data = $request->validate([
             'old_password' => ['required', 'string'],
             'new_password' => ['required', 'string', 'min:6', 'max:64'],
+        ], [
+            'old_password.required' => '请先输入原来的密码',
+            'new_password.required' => '请输入新密码',
+            'new_password.min' => '新密码太短了，至少需要 6 位',
+            'new_password.max' => '新密码太长了，请控制在 64 位以内',
         ]);
 
         /** @var Admin $admin */
         $admin = $request->user();
 
         if (! Hash::check($data['old_password'], $admin->password)) {
-            return $this->fail('原密码不正确', 422);
+            return $this->fail('原密码输入不对，请重新确认后再试', 422);
         }
 
         $admin->update(['password' => $data['new_password']]);

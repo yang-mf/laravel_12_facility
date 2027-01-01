@@ -190,7 +190,7 @@ class AnnouncementController extends Controller
             $rawStoreId = $request->query('store_id');
             $storeId = is_numeric($rawStoreId) ? (int) $rawStoreId : 0;
             if ($storeId !== $notice->store_id) {
-                return $this->fail('公告不存在', 404);
+                return $this->fail('这条公告已过期或被删除，请返回列表刷新看看最新消息', 404);
             }
         }
 
@@ -207,6 +207,12 @@ class AnnouncementController extends Controller
             'start_at' => ['nullable', 'date'],
             'end_at' => ['nullable', 'date'],
             'status' => ['nullable', 'in:0,1'],
+        ], [
+            'title.required' => '请填写公告标题',
+            'title.max' => '公告标题太长了，请精简到 120 字以内',
+            'content.max' => '公告正文太长了，请控制在 5000 字以内',
+            'start_at.date' => '开始时间格式不对，请重新点击选择日期',
+            'end_at.date' => '结束时间格式不对，请重新点击选择日期',
         ]);
 
         foreach (['content', 'image', 'start_at', 'end_at'] as $field) {

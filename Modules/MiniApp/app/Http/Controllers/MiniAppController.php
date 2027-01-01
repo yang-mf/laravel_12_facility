@@ -252,7 +252,7 @@ class MiniAppController extends Controller
         }
 
         if ($product->status !== ProductStatus::OnSale) {
-            return $this->fail('该商品已下架或正在审核中', 404);
+            return $this->fail('这件商品已下架或正在审核，暂时不能查看，请返回门店逛逛其他现货', 404);
         }
 
         $product->increment('view_count');

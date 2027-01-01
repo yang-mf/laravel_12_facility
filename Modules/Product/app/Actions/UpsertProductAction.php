@@ -31,7 +31,7 @@ class UpsertProductAction
 
         if ($existing && $existing->status === ProductStatus::Sold) {
             throw ValidationException::withMessages([
-                'status' => '已售商品不支持编辑，如需二次回收请通过扫码重新录货',
+                'status' => '这件商品已经卖掉了，不能再编辑；如果是二次回收，请扫码或输入串号重新录入',
             ]);
         }
 
@@ -42,7 +42,7 @@ class UpsertProductAction
 
         if (! $l1 || ! $l2 || ! $l3 || $l1->level !== 1 || $l2->parent_id !== $l1->id || $l3->parent_id !== $l2->id) {
             throw ValidationException::withMessages([
-                'category_l3_id' => '三级分类归属链不合法，请重新选择品类/品牌/型号',
+                'category_l3_id' => '所选的品类、品牌和型号不匹配，请重新依次选择后再保存',
             ]);
         }
 
@@ -55,7 +55,7 @@ class UpsertProductAction
             ->exists();
         if ($dup) {
             throw ValidationException::withMessages([
-                'imei' => "当前门店已存在相同 IMEI（{$imei}）的非已售商品，请直接编辑原商品",
+                'imei' => "本店已经有相同串号（{$imei}）的商品在库了，不能重复录入，请在商品列表找到它直接编辑",
             ]);
         }
 
@@ -90,7 +90,7 @@ class UpsertProductAction
         $images = array_values(array_filter(array_map('strval', $data['images'] ?? [])));
         if ($images === []) {
             throw ValidationException::withMessages([
-                'images' => '请至少上传 1 张商品实拍图（首张将作为封面图）',
+                'images' => '请至少上传 1 张商品实拍图（第一张会自动设为封面）',
             ]);
         }
         $coverImage = $images[0];
@@ -117,12 +117,12 @@ class UpsertProductAction
                 $stockedAt = Carbon::parse((string) $data['stocked_at'], config('app.timezone'));
             } catch (\Throwable) {
                 throw ValidationException::withMessages([
-                    'stocked_at' => '入库时间格式不正确',
+                    'stocked_at' => '入库时间格式不对，请重新点击选择日期和时间',
                 ]);
             }
             if ($stockedAt->gt(now()->addMinutes(2))) {
                 throw ValidationException::withMessages([
-                    'stocked_at' => '入库时间不能大于当前时间',
+                    'stocked_at' => '入库时间不能晚于现在，请重新选择今天或以前的日期',
                 ]);
             }
             if ($stockedAt->gt(now())) {
@@ -141,7 +141,7 @@ class UpsertProductAction
             $rawCost = $data['cost_price'];
             if ($rawCost === null || trim((string) $rawCost) === '') {
                 throw ValidationException::withMessages([
-                    'cost_price' => '请填写商品成本价（用于门店资金与毛利统计）',
+                    'cost_price' => '请填写进货成本价，方便系统统计门店成本和利润',
                 ]);
             }
             $formattedCostPrice = number_format((float) $rawCost, 2, '.', '');
@@ -313,7 +313,7 @@ class UpsertProductAction
             if (! $val) {
                 if ($tpl->is_required) {
                     throw ValidationException::withMessages([
-                        'attribute_values' => "请填写必填属性「{$tpl->name}」",
+                        'attribute_values' => "请先填写必填参数「{$tpl->name}」，再保存提交",
                     ]);
                 }
                 continue;

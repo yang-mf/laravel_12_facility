@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\FriendlyError;
 use Closure;
 use Illuminate\Http\Request;
 use Modules\System\Models\Admin;
@@ -19,7 +20,11 @@ class EnsurePermission
         $user = $request->user();
 
         if (! $user instanceof Admin) {
-            return response()->json(['code' => 403, 'message' => '无操作权限', 'data' => null], 403);
+            return response()->json([
+                'code' => 403,
+                'message' => '您还没有操作权限，请先登录有效的账号',
+                'data' => null,
+            ], 403);
         }
 
         // 超级管理员拥有平台全权
@@ -29,9 +34,11 @@ class EnsurePermission
 
         $rolePerms = $user->primaryRole?->permissions()->pluck('name')->all() ?? [];
         if (! in_array($permission, $rolePerms, true) && ! $user->can($permission)) {
+            $permLabel = FriendlyError::permissionLabel($permission);
+
             return response()->json([
                 'code' => 403,
-                'message' => "当前角色缺少权限：{$permission}",
+                'message' => "您当前的账号没有「{$permLabel}」权限，如需使用请联系店长或平台管理员开通",
                 'data' => null,
             ], 403);
         }

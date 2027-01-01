@@ -27,6 +27,12 @@ class UploadController extends Controller
             'file' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:6144'],
             'folder' => ['nullable', 'in:products,stores,quick-entries,announcements'],
             'watermark' => ['nullable', 'boolean'],
+        ], [
+            'file.required' => '请先选择要上传的图片',
+            'file.image' => '只能上传图片文件，不要选择视频或文档',
+            'file.mimes' => '图片格式不支持，请换成 JPG、PNG 或 WebP 格式的照片后再上传',
+            'file.max' => '单张图片太大了，不能超过 6MB，请压缩或换小一点的照片再传',
+            'folder.in' => '上传位置不对，请刷新页面后重新上传',
         ]);
 
         $file = $request->file('file');
@@ -42,11 +48,11 @@ class UploadController extends Controller
         $user = $request->user();
         if ($user instanceof Admin && $user->store_id !== null) {
             if (! in_array($folder, ['products', 'stores', 'announcements'], true)) {
-                return $this->fail('门店账号无权上传至该目录', 403);
+                return $this->fail('当前账号不能把图片上传到这里，请从商品、店铺或公告页面操作', 403);
             }
             $storeCheck = Store::query()->find($user->store_id);
             if (! $storeCheck || (int) $storeCheck->status !== 1 || $storeCheck->isExpired()) {
-                return $this->fail('门店已停用或已到期，暂停上传图片', 403);
+                return $this->fail('本店已停用或已到期，暂时无法上传图片，请联系平台管理员处理', 403);
             }
         }
 
@@ -102,12 +108,12 @@ class UploadController extends Controller
             || str_contains($cleanPath, '\\')
             || ! preg_match(self::SAFE_PATH_PATTERN, $cleanPath)
         ) {
-            abort(404);
+            abort(404, '图片不存在或已被删除');
         }
 
         $disk = Storage::disk('public');
         if (! $disk->exists($cleanPath)) {
-            abort(404);
+            abort(404, '图片不存在或已被删除');
         }
 
         $fullPath = $disk->path($cleanPath);
@@ -130,6 +136,8 @@ class UploadController extends Controller
     {
         $data = $request->validate([
             'path' => ['required', 'string', 'max:255'],
+        ], [
+            'path.required' => '缺少要删除的图片，请刷新页面后再试',
         ]);
 
         $path = $data['path'];
@@ -140,7 +148,7 @@ class UploadController extends Controller
         }
         $path = ltrim((string) strtok($path, '?#'), '/');
         if ($path === '' || str_contains($path, '..') || ! preg_match(self::SAFE_PATH_PATTERN, $path)) {
-            return $this->fail('非法文件路径', 422);
+            return $this->fail('图片地址无效，暂时无法删除，请刷新页面后重试', 422);
         }
 
         if (Storage::disk('public')->exists($path)) {

@@ -70,7 +70,7 @@ class StoreProductController extends Controller
     {
         $imei = trim((string) $request->query('imei', ''));
         if ($imei === '') {
-            return $this->fail('请提供 IMEI / SN', 422);
+            return $this->fail('请先输入或扫描手机串号（IMEI）再查重', 422);
         }
 
         $active = Product::query()
@@ -121,7 +121,7 @@ class StoreProductController extends Controller
         $data = $this->validatePayload($request, false, $canCost);
 
         if (! empty($data['submit_audit']) && ! $this->operatorHasPermission($operator, 'product:submit')) {
-            return $this->fail('当前角色缺少提交审核权限（product:submit），请保存草稿', 403);
+            return $this->fail('您的账号没有「提交审核」的权限，请先点「保存草稿」，再联系店长协助提交', 403);
         }
 
         $product = $action->execute($data, $operator, null, $canCost);
@@ -144,7 +144,7 @@ class StoreProductController extends Controller
         $data = $this->validatePayload($request, true, $canCost);
 
         if (! empty($data['submit_audit']) && ! $this->operatorHasPermission($operator, 'product:submit')) {
-            return $this->fail('当前角色缺少提交审核权限（product:submit），请保存草稿', 403);
+            return $this->fail('您的账号没有「提交审核」的权限，请先点「保存草稿」，再联系店长协助提交', 403);
         }
 
         $updated = $action->execute($data, $operator, $product, $canCost);
@@ -160,7 +160,7 @@ class StoreProductController extends Controller
     {
         $product = Product::query()->where('store_id', StoreContext::id())->findOrFail($id);
         if (! in_array($product->status, [ProductStatus::Draft, ProductStatus::Rejected, ProductStatus::OffShelf], true)) {
-            return $this->fail('当前状态不可提交审核', 422);
+            return $this->fail('只有草稿、已驳回或已下架的商品才能提交审核，请刷新列表查看最新状态', 422);
         }
 
         /** @var Admin $operator */
@@ -206,6 +206,10 @@ class StoreProductController extends Controller
         $data = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:200'],
             'ids.*' => ['integer'],
+        ], [
+            'ids.required' => '请先勾选要提交审核的商品',
+            'ids.min' => '请至少勾选 1 件商品后再提交',
+            'ids.max' => '一次最多批量提交 200 件商品，请分批操作',
         ]);
 
         /** @var Admin $operator */
@@ -255,11 +259,17 @@ class StoreProductController extends Controller
     {
         $product = Product::query()->where('store_id', StoreContext::id())->findOrFail($id);
         if ($product->status === ProductStatus::Sold) {
-            return $this->fail('已售商品不支持改价', 422);
+            return $this->fail('这件商品已经卖掉了，不能再改同行价', 422);
         }
 
         $data = $request->validate([
             'price_peer' => ['required', 'numeric', 'min:0.01', 'max:99999999.99', 'decimal:0,2'],
+        ], [
+            'price_peer.required' => '请填写新的同行价',
+            'price_peer.numeric' => '同行价请填写数字（如 3299.50）',
+            'price_peer.min' => '同行价必须大于 0，请重新填写',
+            'price_peer.max' => '同行价金额太大，请检查是否多输了数字',
+            'price_peer.decimal' => '同行价最多保留两位小数（如 3299.50）',
         ]);
 
         $needReaudit = $product->status === ProductStatus::OnSale
@@ -283,7 +293,7 @@ class StoreProductController extends Controller
     {
         $product = Product::query()->where('store_id', StoreContext::id())->findOrFail($id);
         if ($product->status === ProductStatus::Sold) {
-            return $this->fail('已售商品不可下架', 422);
+            return $this->fail('这件商品已经卖掉了，不用再下架', 422);
         }
 
         $product->update(['status' => ProductStatus::OffShelf]);
@@ -299,7 +309,7 @@ class StoreProductController extends Controller
     {
         $product = Product::query()->where('store_id', StoreContext::id())->findOrFail($id);
         if ($product->status === ProductStatus::Sold) {
-            return $this->fail('该商品已标记已售', 422);
+            return $this->fail('这件商品已经标记为已售，不用重复操作', 422);
         }
 
         $rawSold = $request->input('sold_price');
@@ -309,6 +319,11 @@ class StoreProductController extends Controller
 
         $data = $request->validate([
             'sold_price' => ['nullable', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
+        ], [
+            'sold_price.numeric' => '成交售价请填写数字（不填也可以直接确认）',
+            'sold_price.min' => '成交售价不能是负数，请重新填写',
+            'sold_price.max' => '成交售价金额太大，请检查是否多输了数字',
+            'sold_price.decimal' => '成交售价最多保留两位小数（如 3500.00）',
         ]);
 
         $soldPriceVal = isset($data['sold_price']) && $data['sold_price'] !== null
@@ -382,13 +397,27 @@ class StoreProductController extends Controller
             'publish_source' => ['nullable', 'in:1,2'],
             'submit_audit' => ['nullable', 'boolean'],
         ], [
-            'cost_price.required' => '请填写商品成本价',
-            'cost_price.numeric' => '成本价必须为有效数字',
-            'cost_price.min' => '成本价不能小于 0',
-            'cost_price.max' => '成本价超出允许范围',
-            'cost_price.decimal' => '成本价最多保留两位小数',
+            'imei.required' => '请先输入或扫描手机串号（IMEI）',
+            'imei.min' => '手机串号（IMEI）至少需要 4 位，请补充完整',
+            'imei.max' => '手机串号（IMEI）太长了，请检查是否误扫了其他内容',
+            'category_l1_id.required' => '请选择一级品类（如手机、平板）',
+            'category_l2_id.required' => '请选择二级品牌',
+            'category_l3_id.required' => '请选择三级型号',
+            'images.required' => '请至少上传 1 张商品实拍图（第一张会自动设为封面）',
+            'images.min' => '请至少上传 1 张商品实拍图（第一张会自动设为封面）',
+            'images.max' => '最多只能上传 9 张实拍图，请删除多余图片后再保存',
+            'cost_price.required' => '请填写进货成本价，方便系统统计门店成本和利润',
+            'cost_price.numeric' => '成本价请填写有效数字（如 2800 或 2800.50）',
+            'cost_price.min' => '成本价不能是负数，请重新填写',
+            'cost_price.max' => '成本价金额太大，请检查是否多输了数字',
+            'cost_price.decimal' => '成本价最多保留两位小数（如 2800.50）',
             'price_peer.required' => '请填写同行价',
-            'price_peer.decimal' => '同行价最多保留两位小数',
+            'price_peer.numeric' => '同行价请填写有效数字（如 3299.50）',
+            'price_peer.min' => '同行价必须大于 0，请重新填写',
+            'price_peer.max' => '同行价金额太大，请检查是否多输了数字',
+            'price_peer.decimal' => '同行价最多保留两位小数（如 3299.50）',
+            'stocked_at.date' => '入库时间格式不对，请重新点击选择日期和时间',
+            'remark.max' => '备注内容太长了，请精简到 500 字以内',
         ]);
     }
 }
